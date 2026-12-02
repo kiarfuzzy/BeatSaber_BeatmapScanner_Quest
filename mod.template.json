@@ -1,0 +1,18 @@
+{
+  "_QPVersion": "1.1.0",
+  "name": "${mod_name}",
+  "id": "${mod_id}",
+  "author": "FuZzy1",
+  "version": "${version}",
+  "packageId": "com.beatgames.beatsaber",
+  "packageVersion": "1.40.8_7379",
+  "coverImage": "Cover.png",
+  "description": "Pass/tech ratings and crouch-wall counts in song select, powered by BeatLeader and ScoreSaber.",
+  "dependencies": [],
+  "lateModFiles": [
+    "${binary}"
+  ],
+  "libraryFiles": [],
+  "fileCopies": [],
+  "copyExtensions": []
+}

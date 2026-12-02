@@ -1,0 +1,106 @@
+# Beatmap Scanner (Quest)
+
+Quest port of [Loloppe/BeatSaber_BeatmapScanner](https://github.com/Loloppe/BeatSaber_BeatmapScanner),
+built for Beat Saber Quest **1.40.8 (1.40.8_7379)**.
+
+## What it shows
+
+A floating panel in song select with:
+
+| Cell | Source |
+| --- | --- |
+| Pass rating | BeatLeader `/map/hash/{hash}` → `passRating` |
+| Tech rating | BeatLeader → `techRating` |
+| SS stars | ScoreSaber `leaderboard/by-hash/{hash}/info?difficulty=…` |
+| BL stars | BeatLeader → `stars` (only when the difficulty is ranked) |
+| Crouch walls | Computed locally from the map file (port of beatleader-analyzer `WallClassifier`) |
+| EBPM | BeatLeader → `peakSustainedEBPM` |
+| NPS | BeatLeader → `nps` |
+| NJS | BeatLeader → `njs` |
+| Chains | BeatLeader → `chains` (local chain count as fallback) |
+| Sliders | Detected locally (groups of swept notes) |
+| Parity errors | BeatSaver `paritySummary.errors` (KivalEvan MapCheck); local parity predictor as fallback |
+| Map version | `V2` / `V3` / `V4`, from the difficulty file (BeatLeader as fallback) |
+
+Stars are rendered with a real `★` suffix (e.g. `BL  6.52★`). The panel uses the
+game's `Teko-Medium SDF` font, the same one BeatLeader uses for stars. Values that are
+unavailable show `--`.
+
+### Sliders
+
+A slider is a run of **two or more same-colour notes** that one saber swing can pass
+through:
+
+- consecutive notes are at most **0.26 beats** apart;
+- each step is either geometrically aligned with the cut direction, both notes are
+  dots, or the two cut directions are within 67.5° of each other;
+- stacked notes on the same cell only slide when their direction matches exactly (or
+  both are dots);
+- a bomb between two notes breaks the sweep.
+
+Each group counts as **one** slider (and one swing), not one per pair.
+
+### Parity errors
+
+BeatSaver computes parity with KivalEvan's MapCheck (the same analysis behind
+[kivalevan.me/BeatSaber-MapCheck](https://kivalevan.me/BeatSaber-MapCheck/)) and exposes it
+per difficulty as `paritySummary.errors` in
+`https://api.beatsaver.com/maps/hash/{hash}`. The panel shows that number, so it matches
+the parity errors listed on beatsaver.com.
+
+If BeatSaver has no entry for the map (or the difficulty is not on BeatSaver), the panel
+falls back to a local port of the BeatLeader analyzer's `ParityPredictor`:
+
+- a dynamic-programming pass picks the cheapest forehand/backhand path through each
+  hand's swings, using the analyzer's comfort, rotation, reset and backhand costs;
+- a reset (same parity twice) is counted as an error;
+- bombs between swings make a reset cheap, so those intervals are not errors;
+- multi-note sliders count as a single swing, so their notes never turn into several
+  false resets;
+- the analyzer's flow/mixed/reset style costs are applied automatically.
+
+The map file is authoritative for sliders; BeatSaver is authoritative for parity errors
+when it has the map, and BeatLeader is used for pass/tech/stars/EBPM/NPS/NJS/chains.
+
+A temporary `Pos … Rot …` row shows the panel's world pose so it can be reported and
+made the default. Turn it off with **Show panel position (debug)**.
+
+## Install
+
+1. Copy `BeatmapScanner.qmod` to the headset.
+2. Install it with QuestPatcher (Mods → drag & drop the file) or ModsBeforeFriday.
+3. Dependencies declared in the qmod: beatsaber-hook, custom-types, bsml, paper2_scotland2,
+   songcore.
+
+## Usage
+
+- The panel appears in song select, slightly above the song list, after picking a song.
+- Moving is off by default. Enable **Enable panel move** in mod settings to show the
+  move pill under the panel; grab it to move the panel. The position is kept for the
+  session.
+- If it ends up somewhere unreachable: **Settings → Mod Settings → Beatmap Scanner →
+  Reset panel position**.
+- Every field can be toggled independently in the same settings menu.
+
+## Notes / limitations
+
+- Pass/tech/BL stars/EBPM/NPS only exist for maps that are on BeatLeader; OST songs and
+  unranked maps will show `--` for those.
+- ScoreSaber stars are only queried for the Standard characteristic.
+- Crouch walls require a local custom map (path from SongCore); OST maps won't show them.
+- Local timing converts beats to seconds with the map's BPM events and Info.dat BPM.
+
+## Build
+
+Fresh clone: install QPM and the Android NDK, then write the NDK path into
+`ndkpath.txt` (one line, e.g. `C:\path\to\ndk`). From this directory:
+
+```powershell
+qpm restore
+cmake -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -B build
+cmake --build build
+qpm qmod manifest
+powershell -File .\buildQMOD.ps1 BeatmapScanner
+```
+
+Output: `BeatmapScanner.qmod`.
