@@ -20,11 +20,13 @@ A floating panel in song select with:
 | Chains | BeatLeader → `chains` (local chain count as fallback) |
 | Sliders | Detected locally (groups of swept notes) |
 | Parity errors | BeatSaver `paritySummary.errors` (KivalEvan MapCheck); local parity predictor as fallback |
-| Map version | `V2` / `V3` / `V4`, from the difficulty file (BeatLeader as fallback) |
+| Map version | Full version (e.g. `V3.3.0`), from the difficulty file (BeatLeader as fallback); V2 white, V3 yellow, V4 magenta |
 
 Stars are rendered with a real `★` suffix (e.g. `BL  6.52★`). The panel uses the
 game's `Teko-Medium SDF` font, the same one BeatLeader uses for stars. Values that are
 unavailable show `--`.
+
+Crouch walls are coloured green at 0, yellow from 1 to 9 and magenta from 10 up.
 
 ### Sliders
 

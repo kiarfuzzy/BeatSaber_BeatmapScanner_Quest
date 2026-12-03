@@ -87,11 +87,26 @@ std::string PrettyDifficulty(std::string const& difficulty) {
     return difficulty;
 }
 
-// Map schemas are shown as V2/V3/V4; the full version (e.g. 4.1.0) is noise.
+// Map schemas are shown as their full version (e.g. V3.3.0) so an older
+// revision of the same major format is visible at a glance.
 std::string MapVersionText(std::string const& version) {
     if (version.empty()) return {};
-    if (version[0] >= '2' && version[0] <= '4') return std::string("V") + version[0];
     return "V" + version;
+}
+
+// V2 maps are the old format, V3 is the current one and V4 is the newest.
+UnityEngine::Color MapVersionColor(std::string const& version) {
+    if (version.empty()) return Grey;
+    switch (version[0]) {
+        case '2':
+            return White;
+        case '3':
+            return Yellow;
+        case '4':
+            return Magenta;
+        default:
+            return Grey;
+    }
 }
 
 // BeatLeader draws its star suffixes with the game's Teko font. The default
@@ -243,8 +258,8 @@ UnityEngine::Color TechColor(std::optional<float> value) {
 
 void ResetCells();
 
-// Below the panel's 48-unit rect so the pill never sits on top of the rows.
-constexpr float kPillY = -26.0f;
+// Below the panel's 37-unit rect so the pill never sits on top of the rows.
+constexpr float kPillY = -20.5f;
 constexpr float kPillWidth = 14.0f;
 constexpr float kPillHeight = 2.4f;
 
@@ -344,9 +359,9 @@ void CreatePanel() {
 
     ClearPanelPointers();
 
-    // FloatingScreen defaults to localScale 0.02; 0.03 makes the 40x48 panel
-    // ~1.2m wide so it stays readable from the default 2.9m distance. The pose
-    // can be changed by dragging the handle and is kept for the session.
+    // FloatingScreen defaults to localScale 0.02; 0.03 makes the panel ~1.2m
+    // wide so it stays readable from the default 2.9m distance. The pose can be
+    // changed by dragging the handle and is kept for the session.
     panel.screen = BSML::Lite::CreateFloatingScreen({40.0f, 48.0f}, DefaultPosition, {345.0f, 25.0f, 359.0f}, 0.0f,
                                                     true, true);
     if (!Alive(panel.screen)) {
@@ -357,12 +372,23 @@ void CreatePanel() {
     panel.screen->get_transform()->set_localScale({kPanelScale, kPanelScale, kPanelScale});
 
     // BSML creates the floating screen with a fully opaque fog background; the
-    // rest of the menu UI is translucent, so use 70% for a softer look.
+    // rest of the menu UI is translucent, so use 50% to match it. The visible
+    // background is also shorter than the root rect (42.5 instead of 48) and
+    // shifted up: the old panel reserved that strip for the debug position row,
+    // which is off by default. This leaves the same margin above the title and
+    // below the last row.
     if (auto backgroundTransform = panel.screen->get_transform()->Find("bg")) {
         if (auto background = backgroundTransform->GetComponent<HMUI::ImageView*>()) {
             auto color = background->get_color();
-            color.a = 0.7f;
+            color.a = 0.5f;
             background->set_color(color);
+        }
+
+        if (auto backgroundRect = backgroundTransform->GetComponent<UnityEngine::RectTransform*>()) {
+            backgroundRect->set_anchorMin({0.5f, 0.5f});
+            backgroundRect->set_anchorMax({0.5f, 0.5f});
+            backgroundRect->set_sizeDelta({40.0f, 42.5f});
+            backgroundRect->set_anchoredPosition({0.0f, 2.75f});
         }
     }
 
@@ -406,7 +432,7 @@ void CreatePanel() {
     panel.map = MakeText(transform, 9.5f, -13.2f, 18.0f, 4.2f, 3.4f);
     SetColor(panel.map, Grey);
 
-    panel.position = MakeText(transform, 0.0f, -19.6f, 38.0f, 2.2f, 1.9f);
+    panel.position = MakeText(transform, 0.0f, -17.3f, 38.0f, 2.2f, 1.9f);
     SetColor(panel.position, Grey);
 
     ResetCells();
@@ -469,6 +495,7 @@ void ResetCells() {
     SetText(panel.sliders, "Sliders  --");
     SetText(panel.parity, "Parity  --");
     SetText(panel.map, "");
+    SetColor(panel.map, Grey);
 
     SetColor(panel.pass, Grey);
     SetColor(panel.tech, Grey);
@@ -505,7 +532,8 @@ void Render(ScanResult const& result) {
 
     SetText(panel.crouch, fmt::format("Crouch  {}", IntText(result.crouchWalls)));
     if (result.crouchWalls) {
-        SetColor(panel.crouch, *result.crouchWalls == 0 ? Green : (*result.crouchWalls <= 5 ? White : Yellow));
+        int crouch = *result.crouchWalls;
+        SetColor(panel.crouch, crouch <= 0 ? Green : (crouch < 10 ? Yellow : Magenta));
     } else {
         SetColor(panel.crouch, Grey);
     }
@@ -539,6 +567,7 @@ void Render(ScanResult const& result) {
     }
 
     SetText(panel.map, MapVersionText(result.mapVersion));
+    SetColor(panel.map, MapVersionColor(result.mapVersion));
 }
 
 }  // namespace
