@@ -65,6 +65,10 @@ when it has the map, and BeatLeader is used for pass/tech/stars/EBPM/NPS/NJS/cha
 A temporary `Pos … Rot …` row shows the panel's world pose so it can be reported and
 made the default. Turn it off with **Show panel position (debug)**.
 
+The floating panel is recreated after a scene change and re-applies the game font each
+time it is shown, so it does not keep references to menu font assets that the game has
+unloaded.
+
 ## Install
 
 1. Copy `BeatmapScanner.qmod` to the headset.
