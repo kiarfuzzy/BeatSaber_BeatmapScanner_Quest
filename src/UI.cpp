@@ -4,6 +4,8 @@
 
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML/Components/Backgroundable.hpp"
+#include "bsml/shared/Helpers/getters.hpp"
+#include "paper2_scotland2/shared/logger.hpp"
 #include "HMUI/ImageView.hpp"
 #include "TMPro/FontStyles.hpp"
 #include "TMPro/TMP_FontAsset.hpp"
@@ -24,6 +26,8 @@
 
 namespace BeatmapScanner::UI {
 namespace {
+
+constexpr auto Logger = Paper::ConstLoggerContext("BeatmapScanner");
 
 struct Panel {
     BSML::FloatingScreen* screen = nullptr;
@@ -96,39 +100,68 @@ TMPro::TMP_FontAsset* gameFont = nullptr;
 UnityEngine::Material* gameFontMaterial = nullptr;
 bool gameFontResolved = false;
 
-// The font and its material have to come from the same loaded asset set. If
-// only one is found (which happens when the panel is created very early during
-// startup) applying it alone produces mismatched glyphs: tiny, scrambled and
-// doubled text. Wait until both are available, and re-resolve after the game
-// unloads the menu assets.
+// A TMP text is only correct when its font asset and its material sample the
+// same atlas texture. Finding the two independently (font by name, material by
+// name) can pair a font with a material instance from a different asset set -
+// TMP then looks glyph rectangles up in one atlas and samples another, which
+// renders as tiny, scrambled and doubled characters.
+bool AtlasMatches(TMPro::TMP_FontAsset* font, UnityEngine::Material* material) {
+    if (!Alive(font) || !Alive(material)) return false;
+
+    auto* atlas = font->get_atlasTexture().ptr();
+    if (!Alive(atlas)) return true;  // nothing to compare against
+
+    auto* texture = material->get_mainTexture().ptr();
+    return !Alive(texture) || texture == atlas;
+}
+
 void ResolveGameFont(bool force = false) {
-    if (!force && gameFontResolved && Alive(gameFont) && Alive(gameFontMaterial)) return;
+    if (!force && gameFontResolved && AtlasMatches(gameFont, gameFontMaterial)) return;
 
     gameFontResolved = true;
     gameFont = nullptr;
     gameFontMaterial = nullptr;
 
-    for (auto* font : UnityEngine::Resources::FindObjectsOfTypeAll<TMPro::TMP_FontAsset*>()) {
-        if (Alive(font) && font->get_name() == "Teko-Medium SDF") {
-            gameFont = font;
-            break;
-        }
-    }
+    // BSML resolves the game's UI font from a live menu text component (the
+    // Solo button) and caches it behind an alive-checked pointer, so it always
+    // belongs to the menu that is currently loaded.
+    auto* font = BSML::Helpers::GetMainTextFont();
+    if (!Alive(font)) return;
 
-    for (auto* material : UnityEngine::Resources::FindObjectsOfTypeAll<UnityEngine::Material*>()) {
-        if (Alive(material) && material->get_name() == "Teko-Medium SDF Curved Softer") {
-            gameFontMaterial = material;
-            break;
-        }
-    }
+    // Use the font's own material. TMP owns that object and updates its atlas
+    // texture when a dynamic atlas is rebuilt (other mods add glyphs to the
+    // shared Teko font while the player browses), whereas a separately found
+    // material asset keeps pointing at the old texture.
+    auto* material = font->material.ptr();
+    if (!Alive(material)) material = BSML::Helpers::GetMainUIFontMaterial();
+
+    gameFont = font;
+    gameFontMaterial = material;
+
+    auto* atlas = font->get_atlasTexture().ptr();
+    Logger.info("Font pair: font='{}' id={} material='{}' id={} atlas id={} match={}",
+                static_cast<std::string>(font->get_name()), font->GetInstanceID(),
+                Alive(material) ? static_cast<std::string>(material->get_name()) : std::string("<none>"),
+                Alive(material) ? material->GetInstanceID() : -1, Alive(atlas) ? atlas->GetInstanceID() : -1,
+                AtlasMatches(gameFont, gameFontMaterial));
 }
 
 void ApplyGameFont(HMUI::CurvedTextMeshPro* text) {
     if (!Alive(text)) return;
     ResolveGameFont();
     if (!Alive(gameFont) || !Alive(gameFontMaterial)) return;
+
+    bool fontChanged = text->get_font().ptr() != gameFont;
+    bool materialChanged = text->get_fontSharedMaterial().ptr() != gameFontMaterial;
+    if (!fontChanged && !materialChanged) return;
+
     text->set_font(gameFont);
     text->set_fontSharedMaterial(gameFontMaterial);
+
+    // The current mesh was built against the previous atlas; rebuild it so the
+    // glyphs are sampled from the material we just assigned.
+    text->SetAllDirty();
+    text->ForceMeshUpdate(true, true);
 }
 
 HMUI::CurvedTextMeshPro* MakeText(UnityEngine::Transform* parent,
@@ -295,8 +328,10 @@ void ApplyFontToAll() {
 }
 
 bool PanelAlive() {
-    return Alive(panel.screen) && Alive(panel.title) && Alive(panel.pass) && Alive(panel.parity) &&
-           Alive(panel.position);
+    return Alive(panel.screen) && Alive(panel.title) && Alive(panel.subtitle) && Alive(panel.pass) &&
+           Alive(panel.tech) && Alive(panel.crouch) && Alive(panel.bl) && Alive(panel.ss) && Alive(panel.ebpm) &&
+           Alive(panel.nps) && Alive(panel.njs) && Alive(panel.chains) && Alive(panel.sliders) && Alive(panel.parity) &&
+           Alive(panel.map) && Alive(panel.position);
 }
 
 void CreatePanel() {
@@ -378,14 +413,15 @@ void CreatePanel() {
     UpdatePositionTextFromScreen();
 }
 
-// Recreates the panel after a scene change destroyed it. Fonts are re-resolved
-// because the game unloads the old menu font/material when the scene changes.
+// Recreates the panel after a scene change destroyed it. The font pair is
+// re-validated (not blindly re-picked) because the game unloads and rebuilds
+// the menu font atlas while the player browses.
 bool EnsurePanel() {
     if (!PanelAlive()) {
         CreatePanel();
         if (!Alive(panel.screen)) return false;
     }
-    ResolveGameFont(true);
+    ResolveGameFont();
     ApplyFontToAll();
     return true;
 }

@@ -66,8 +66,9 @@ A temporary `Pos … Rot …` row shows the panel's world pose so it can be repo
 made the default. Turn it off with **Show panel position (debug)**.
 
 The floating panel is recreated after a scene change and re-applies the game font each
-time it is shown, so it does not keep references to menu font assets that the game has
-unloaded.
+time it is shown. The font is always paired with the font asset's own material, so the
+glyphs are sampled from the same atlas TMP rebuilds; this avoids the scrambled text that
+happens when a font and a material from different asset sets are mixed.
 
 ## Install
 
