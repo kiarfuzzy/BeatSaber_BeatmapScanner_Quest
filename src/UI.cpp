@@ -325,7 +325,7 @@ void SetupHandlePill(BSML::FloatingScreen* screen) {
                     Alive(material) ? static_cast<std::string>(material->get_name()) : std::string("<none>"),
                     Alive(shader) ? static_cast<std::string>(shader->get_name()) : std::string("<none>"));
     }
-    pillBackground->ApplyAlpha(0.9f);
+    pillBackground->ApplyAlpha(0.6f);
 
     // BSML's handle is a glowing cube sitting over the pill; hide its mesh so
     // it cannot darken the pill. The cube's collider still handles grabbing.

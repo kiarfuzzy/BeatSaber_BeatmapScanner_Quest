@@ -6,7 +6,7 @@
   "info": {
     "name": "BeatmapScanner",
     "id": "beatmapscanner",
-    "version": "1.0.12",
+    "version": "1.0.13",
     "url": null,
     "additionalData": {
       "overrideSoName": "libbeatmapscanner.so"
