@@ -10,6 +10,7 @@
 #include "TMPro/FontStyles.hpp"
 #include "TMPro/TMP_FontAsset.hpp"
 #include "TMPro/TextAlignmentOptions.hpp"
+#include "UnityEngine/Camera.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/BoxCollider.hpp"
 #include "UnityEngine/Material.hpp"
@@ -18,6 +19,7 @@
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Resources.hpp"
 #include "UnityEngine/Transform.hpp"
+#include "UnityEngine/Vector3.hpp"
 #include "UnityEngine/UI/RectMask2D.hpp"
 
 #include <cmath>
@@ -263,6 +265,11 @@ constexpr float kPillY = -20.5f;
 constexpr float kPillWidth = 14.0f;
 constexpr float kPillHeight = 2.4f;
 
+// The menu pointer can only reach so far, so a panel pushed far enough away
+// can no longer be grabbed. Keep it within a little more than its default
+// distance from the player's head; anything further snaps back on release.
+constexpr float kMaxExtraDistance = 0.3f;
+
 // Replaces BSML's invisible side handle with a visible pill underneath the
 // panel (like the gesture bar on a phone) that can be grabbed to move it.
 void SetupHandlePill(BSML::FloatingScreen* screen) {
@@ -295,7 +302,10 @@ void SetupHandlePill(BSML::FloatingScreen* screen) {
 
     auto background = pillObject->AddComponent<BSML::Backgroundable*>();
     background->ApplyBackground("round-rect-panel");
-    background->ApplyAlpha(0.5f);
+    // The game's template is a dark rounded rect; a white pill reads as the
+    // phone-style gesture bar the handle is meant to look like.
+    background->ApplyColor(White);
+    background->ApplyAlpha(0.9f);
 
     auto rect = reinterpret_cast<UnityEngine::RectTransform*>(background->get_transform().ptr());
     rect->set_anchoredPosition({0.0f, kPillY});
@@ -322,6 +332,34 @@ void UpdatePositionTextFromScreen() {
     if (!Alive(panel.screen)) return;
     auto transform = panel.screen->get_transform();
     UpdatePositionText(transform->get_position(), transform->get_rotation());
+}
+
+// Pulls the panel back towards the player when it is released beyond grab
+// range. The limit is relative to the default pose, so it adapts to the
+// player's height and to where the menu camera sits.
+void ClampPanelDistance() {
+    if (!Alive(panel.screen)) return;
+
+    auto* camera = UnityEngine::Camera::get_main().ptr();
+    if (!Alive(camera)) return;
+
+    auto cameraPosition = camera->get_transform()->get_position();
+    auto position = panel.screen->get_transform()->get_position();
+    float defaultDistance = UnityEngine::Vector3::Distance(cameraPosition, DefaultPosition);
+    float maxDistance = defaultDistance + kMaxExtraDistance;
+    float distance = UnityEngine::Vector3::Distance(cameraPosition, position);
+
+    if (distance <= maxDistance || distance <= 0.001f) {
+        Logger.info("Panel distance {:.2f} (default {:.2f}, max {:.2f})", distance, defaultDistance, maxDistance);
+        return;
+    }
+
+    auto direction = UnityEngine::Vector3::op_Subtraction(position, cameraPosition).get_normalized();
+    auto clamped = UnityEngine::Vector3::op_Addition(
+        cameraPosition, UnityEngine::Vector3::op_Multiply(direction, static_cast<float>(maxDistance)));
+    panel.screen->get_transform()->set_position(clamped);
+    Logger.info("Panel distance {:.2f} clamped to {:.2f} (default {:.2f}, max {:.2f})", distance, maxDistance,
+                defaultDistance, maxDistance);
 }
 
 void ApplyFontToAll() {
@@ -399,9 +437,10 @@ void CreatePanel() {
     ApplyMoveState();
 
     // Keep the debug readout in sync with the handle so the player can report
-    // the pose they like.
-    panel.screen->HandleReleased += [](BSML::FloatingScreen*, BSML::FloatingScreenHandleEventArgs const& args) {
-        UpdatePositionText(args.position, args.rotation);
+    // the pose they like, and stop the panel being parked out of arm's reach.
+    panel.screen->HandleReleased += [](BSML::FloatingScreen*, BSML::FloatingScreenHandleEventArgs const&) {
+        ClampPanelDistance();
+        UpdatePositionTextFromScreen();
     };
 
     auto transform = panel.screen->get_transform();

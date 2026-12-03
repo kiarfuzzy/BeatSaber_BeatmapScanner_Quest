@@ -83,8 +83,10 @@ happens when a font and a material from different asset sets are mixed.
 
 - The panel appears in song select, slightly above the song list, after picking a song.
 - Moving is off by default. Enable **Enable panel move** in mod settings to show the
-  move pill under the panel; grab it to move the panel. The position is kept for the
-  session.
+  white move pill under the panel; grab it to move the panel. The position is kept for
+  the session.
+- The panel cannot be pushed further than a little beyond its default distance, so it
+  always stays within pointer range and can be grabbed again.
 - If it ends up somewhere unreachable: **Settings → Mod Settings → Beatmap Scanner →
   Reset panel position**.
 - Every field can be toggled independently in the same settings menu.
