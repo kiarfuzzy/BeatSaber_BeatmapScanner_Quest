@@ -85,8 +85,9 @@ happens when a font and a material from different asset sets are mixed.
 - Moving is off by default. Enable **Enable panel move** in mod settings to show the
   white move pill under the panel; grab it to move the panel. The position is kept for
   the session.
-- The panel cannot be pushed further than a little beyond its default distance, so it
-  always stays within pointer range and can be grabbed again.
+- The panel cannot be pushed further away than its default position, so it always
+  stays within pointer range and can be grabbed again. It can still be pulled closer
+  and moved around.
 - If it ends up somewhere unreachable: **Settings → Mod Settings → Beatmap Scanner →
   Reset panel position**.
 - Every field can be toggled independently in the same settings menu.

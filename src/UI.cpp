@@ -14,10 +14,13 @@
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/BoxCollider.hpp"
 #include "UnityEngine/Material.hpp"
+#include "UnityEngine/MeshRenderer.hpp"
 #include "UnityEngine/Object.hpp"
 #include "UnityEngine/Quaternion.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Resources.hpp"
+#include "UnityEngine/Shader.hpp"
+#include "UnityEngine/Sprite.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "UnityEngine/UI/RectMask2D.hpp"
@@ -74,7 +77,8 @@ void ClearPanelPointers() {
 // TMP renders a star only if the game font (or one of its fallbacks) contains
 // the glyph; otherwise the panel falls back to a plain asterisk.
 
-constexpr UnityEngine::Vector3 DefaultPosition{1.89f, 3.21f, 3.73f};
+constexpr UnityEngine::Vector3 DefaultPosition{1.69f, 2.97f, 3.36f};
+constexpr UnityEngine::Vector3 DefaultEuler{343.0f, 22.0f, 359.0f};
 constexpr float kPanelScale = 0.03f;
 
 constexpr UnityEngine::Color White{1.0f, 1.0f, 1.0f, 1.0f};
@@ -266,9 +270,8 @@ constexpr float kPillWidth = 14.0f;
 constexpr float kPillHeight = 2.4f;
 
 // The menu pointer can only reach so far, so a panel pushed far enough away
-// can no longer be grabbed. Keep it within a little more than its default
-// distance from the player's head; anything further snaps back on release.
-constexpr float kMaxExtraDistance = 0.3f;
+// can no longer be grabbed. The default pose is the furthest the panel may go;
+// it can still be pulled closer or moved around on that sphere.
 
 // Replaces BSML's invisible side handle with a visible pill underneath the
 // panel (like the gesture bar on a phone) that can be grabbed to move it.
@@ -300,14 +303,39 @@ void SetupHandlePill(BSML::FloatingScreen* screen) {
     auto pillObject = UnityEngine::GameObject::New_ctor("HandlePill");
     pillObject->get_transform()->SetParent(screen->get_transform(), false);
 
-    auto background = pillObject->AddComponent<BSML::Backgroundable*>();
-    background->ApplyBackground("round-rect-panel");
-    // The game's template is a dark rounded rect; a white pill reads as the
-    // phone-style gesture bar the handle is meant to look like.
-    background->ApplyColor(White);
-    background->ApplyAlpha(0.9f);
+    auto pillBackground = pillObject->AddComponent<BSML::Backgroundable*>();
+    pillBackground->ApplyBackground("round-rect-panel");
 
-    auto rect = reinterpret_cast<UnityEngine::RectTransform*>(background->get_transform().ptr());
+    // The round-rect template is a dark menu panel: it keeps a theme color
+    // source and a dark material that override set_color. Drop both so the
+    // pill is really white instead of inheriting the panel look.
+    if (auto image = pillBackground->background; Alive(image)) {
+        image->set_useScriptableObjectColors(false);
+        image->set_material(nullptr);
+        image->set_gradient(false);
+        image->set_color(White);
+        image->set_color0(White);
+        image->set_color1(White);
+
+        auto* material = image->get_material().ptr();
+        auto* shader = Alive(material) ? material->get_shader().ptr() : nullptr;
+        auto* sprite = image->get_sprite().ptr();
+        Logger.info("Pill image: sprite='{}' material='{}' shader='{}'",
+                    Alive(sprite) ? static_cast<std::string>(sprite->get_name()) : std::string("<none>"),
+                    Alive(material) ? static_cast<std::string>(material->get_name()) : std::string("<none>"),
+                    Alive(shader) ? static_cast<std::string>(shader->get_name()) : std::string("<none>"));
+    }
+    pillBackground->ApplyAlpha(0.9f);
+
+    // BSML's handle is a glowing cube sitting over the pill; hide its mesh so
+    // it cannot darken the pill. The cube's collider still handles grabbing.
+    if (Alive(screen->handle)) {
+        if (auto renderer = screen->handle->GetComponent<UnityEngine::MeshRenderer*>()) {
+            renderer->set_enabled(false);
+        }
+    }
+
+    auto rect = reinterpret_cast<UnityEngine::RectTransform*>(pillBackground->get_transform().ptr());
     rect->set_anchoredPosition({0.0f, kPillY});
     rect->set_sizeDelta({kPillWidth, kPillHeight});
 
@@ -334,8 +362,8 @@ void UpdatePositionTextFromScreen() {
     UpdatePositionText(transform->get_position(), transform->get_rotation());
 }
 
-// Pulls the panel back towards the player when it is released beyond grab
-// range. The limit is relative to the default pose, so it adapts to the
+// Pulls the panel back towards the player when it is released beyond the
+// default pose. The limit is relative to the default pose, so it adapts to the
 // player's height and to where the menu camera sits.
 void ClampPanelDistance() {
     if (!Alive(panel.screen)) return;
@@ -346,7 +374,7 @@ void ClampPanelDistance() {
     auto cameraPosition = camera->get_transform()->get_position();
     auto position = panel.screen->get_transform()->get_position();
     float defaultDistance = UnityEngine::Vector3::Distance(cameraPosition, DefaultPosition);
-    float maxDistance = defaultDistance + kMaxExtraDistance;
+    float maxDistance = defaultDistance;
     float distance = UnityEngine::Vector3::Distance(cameraPosition, position);
 
     if (distance <= maxDistance || distance <= 0.001f) {
@@ -400,8 +428,7 @@ void CreatePanel() {
     // FloatingScreen defaults to localScale 0.02; 0.03 makes the panel ~1.2m
     // wide so it stays readable from the default 2.9m distance. The pose can be
     // changed by dragging the handle and is kept for the session.
-    panel.screen = BSML::Lite::CreateFloatingScreen({40.0f, 48.0f}, DefaultPosition, {345.0f, 25.0f, 359.0f}, 0.0f,
-                                                    true, true);
+    panel.screen = BSML::Lite::CreateFloatingScreen({40.0f, 48.0f}, DefaultPosition, DefaultEuler, 0.0f, true, true);
     if (!Alive(panel.screen)) {
         ClearPanelPointers();
         return;
@@ -684,7 +711,7 @@ void ResetPosition() {
 
     auto transform = panel.screen->get_transform();
     transform->set_position(DefaultPosition);
-    transform->set_rotation(UnityEngine::Quaternion::Euler(345.0f, 25.0f, 359.0f));
+    transform->set_rotation(UnityEngine::Quaternion::Euler(DefaultEuler.x, DefaultEuler.y, DefaultEuler.z));
     transform->set_localScale({kPanelScale, kPanelScale, kPanelScale});
 
     UpdatePositionTextFromScreen();
