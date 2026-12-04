@@ -36,7 +36,7 @@ constexpr auto Logger = Paper::ConstLoggerContext("BeatmapScanner");
 
 struct Panel {
     BSML::FloatingScreen* screen = nullptr;
-    HMUI::CurvedTextMeshPro* title = nullptr;
+    UnityEngine::RectTransform* background = nullptr;
     HMUI::CurvedTextMeshPro* subtitle = nullptr;
     HMUI::CurvedTextMeshPro* pass = nullptr;
     HMUI::CurvedTextMeshPro* tech = nullptr;
@@ -80,6 +80,21 @@ void ClearPanelPointers() {
 constexpr UnityEngine::Vector3 DefaultPosition{1.69f, 2.97f, 3.36f};
 constexpr UnityEngine::Vector3 DefaultEuler{343.0f, 22.0f, 359.0f};
 constexpr float kPanelScale = 0.03f;
+
+// The floating screen keeps a fixed 40x48 root rect (the invisible grab/pose
+// frame). The visible background and the rows are laid out inside it and shrink
+// to fit whatever cells are enabled, so turning rows off never leaves a gap.
+constexpr float kPanelWidth = 40.0f;
+constexpr float kPanelCenterY = 2.75f;
+constexpr float kCellHeight = 4.2f;
+constexpr float kColumnX = 9.5f;
+constexpr float kRowPitch = 4.8f;
+constexpr float kTopPadding = 2.0f;
+constexpr float kSubtitleHeight = 2.6f;
+constexpr float kSectionGap = 1.6f;
+constexpr float kDebugHeight = 2.2f;
+constexpr float kBottomPadding = 2.0f;
+constexpr float kPillGap = 2.0f;
 
 constexpr UnityEngine::Color White{1.0f, 1.0f, 1.0f, 1.0f};
 constexpr UnityEngine::Color Grey{0.72f, 0.74f, 0.78f, 1.0f};
@@ -262,10 +277,32 @@ UnityEngine::Color TechColor(std::optional<float> value) {
     return Magenta;
 }
 
-void ResetCells();
+// Sliders and chains share the same density scale: light up when the count gets
+// high enough to matter.
+UnityEngine::Color CountColor(std::optional<int> value) {
+    if (!value || *value < 0) return Grey;
+    if (*value < 50) return White;
+    if (*value < 100) return Yellow;
+    return Magenta;
+}
 
-// Below the panel's 37-unit rect so the pill never sits on top of the rows.
-constexpr float kPillY = -20.5f;
+UnityEngine::Color NpsColor(std::optional<float> value) {
+    if (!value || !std::isfinite(*value)) return Grey;
+    if (*value < 6.0f) return White;
+    if (*value <= 8.0f) return Yellow;
+    return Magenta;
+}
+
+UnityEngine::Color NjsColor(std::optional<float> value) {
+    if (!value || !std::isfinite(*value)) return Grey;
+    if (*value < 18.0f) return White;
+    if (*value <= 21.0f) return Yellow;
+    return Magenta;
+}
+
+void ResetCells();
+void LayoutCells();
+
 constexpr float kPillWidth = 14.0f;
 constexpr float kPillHeight = 2.4f;
 
@@ -284,10 +321,10 @@ void SetupHandlePill(BSML::FloatingScreen* screen) {
         UnityEngine::Object::Destroy(mask);
     }
 
-    // Invisible grab collider, moved and stretched onto the pill.
+    // Invisible grab collider, stretched onto the pill. Its position follows the
+    // panel height in LayoutCells().
     if (Alive(screen->handle)) {
         auto handleTransform = screen->handle->get_transform();
-        handleTransform->set_localPosition({0.0f, kPillY, 0.0f});
         handleTransform->set_localScale({kPillWidth, kPillHeight, 1.2f});
 
         // Keep the glow mesh pill-sized but make the grab volume much taller
@@ -336,7 +373,6 @@ void SetupHandlePill(BSML::FloatingScreen* screen) {
     }
 
     auto rect = reinterpret_cast<UnityEngine::RectTransform*>(pillBackground->get_transform().ptr());
-    rect->set_anchoredPosition({0.0f, kPillY});
     rect->set_sizeDelta({kPillWidth, kPillHeight});
 
     panel.pill = pillObject;
@@ -391,7 +427,6 @@ void ClampPanelDistance() {
 }
 
 void ApplyFontToAll() {
-    ApplyGameFont(panel.title);
     ApplyGameFont(panel.subtitle);
     ApplyGameFont(panel.pass);
     ApplyGameFont(panel.tech);
@@ -409,7 +444,7 @@ void ApplyFontToAll() {
 }
 
 bool PanelAlive() {
-    return Alive(panel.screen) && Alive(panel.title) && Alive(panel.subtitle) && Alive(panel.pass) &&
+    return Alive(panel.screen) && Alive(panel.subtitle) && Alive(panel.pass) &&
            Alive(panel.tech) && Alive(panel.crouch) && Alive(panel.bl) && Alive(panel.ss) && Alive(panel.ebpm) &&
            Alive(panel.nps) && Alive(panel.njs) && Alive(panel.chains) && Alive(panel.sliders) && Alive(panel.parity) &&
            Alive(panel.map) && Alive(panel.position);
@@ -438,10 +473,7 @@ void CreatePanel() {
 
     // BSML creates the floating screen with a fully opaque fog background; the
     // rest of the menu UI is translucent, so use 50% to match it. The visible
-    // background is also shorter than the root rect (42.5 instead of 48) and
-    // shifted up: the old panel reserved that strip for the debug position row,
-    // which is off by default. This leaves the same margin above the title and
-    // below the last row.
+    // background is sized by LayoutCells() to fit the enabled rows.
     if (auto backgroundTransform = panel.screen->get_transform()->Find("bg")) {
         if (auto background = backgroundTransform->GetComponent<HMUI::ImageView*>()) {
             auto color = background->get_color();
@@ -452,8 +484,9 @@ void CreatePanel() {
         if (auto backgroundRect = backgroundTransform->GetComponent<UnityEngine::RectTransform*>()) {
             backgroundRect->set_anchorMin({0.5f, 0.5f});
             backgroundRect->set_anchorMax({0.5f, 0.5f});
-            backgroundRect->set_sizeDelta({40.0f, 42.5f});
-            backgroundRect->set_anchoredPosition({0.0f, 2.75f});
+            backgroundRect->set_sizeDelta({kPanelWidth, 38.0f});
+            backgroundRect->set_anchoredPosition({0.0f, kPanelCenterY});
+            panel.background = backgroundRect;
         }
     }
 
@@ -472,11 +505,8 @@ void CreatePanel() {
 
     auto transform = panel.screen->get_transform();
 
-    panel.title = MakeText(transform, 0.0f, 18.6f, 36.0f, 4.4f, 4.6f, TMPro::FontStyles::Bold);
-    SetText(panel.title, "BEATMAP SCANNER");
-    SetColor(panel.title, Cyan);
-
-    panel.subtitle = MakeText(transform, 0.0f, 14.9f, 36.0f, 2.6f, 2.9f);
+    panel.subtitle = MakeText(transform, 0.0f, kPanelCenterY, 36.0f,
+                              kSubtitleHeight, 2.9f);
     SetColor(panel.subtitle, Grey);
 
     panel.pass = MakeText(transform, -9.5f, 10.8f, 18.0f, 4.2f, 4.0f);
@@ -503,6 +533,7 @@ void CreatePanel() {
 
     ResetCells();
     UpdatePositionTextFromScreen();
+    LayoutCells();
 }
 
 // Recreates the panel after a scene change destroyed it. The font pair is
@@ -518,26 +549,89 @@ bool EnsurePanel() {
     return true;
 }
 
-void ApplyCellVisibility() {
+// Lays the enabled cells out as a compact two-column grid. Turning a cell off
+// closes the gap instead of leaving an empty slot, and the background, pill and
+// handle move with the resulting height.
+void LayoutCells() {
+    if (!Alive(panel.screen)) return;
     auto& config = getScannerConfig();
 
-    auto setActive = [](HMUI::CurvedTextMeshPro* text, bool value) {
-        if (Alive(text)) text->get_gameObject()->SetActive(value);
+    struct Entry {
+        HMUI::CurvedTextMeshPro* text;
+        bool show;
     };
 
-    setActive(panel.pass, config.showPass.GetValue());
-    setActive(panel.tech, config.showTech.GetValue());
-    setActive(panel.crouch, config.showCrouch.GetValue());
-    setActive(panel.bl, config.showBl.GetValue());
-    setActive(panel.ss, config.showSs.GetValue());
-    setActive(panel.ebpm, config.showEbpm.GetValue());
-    setActive(panel.nps, config.showNps.GetValue());
-    setActive(panel.njs, config.showNjs.GetValue());
-    setActive(panel.chains, config.showChains.GetValue());
-    setActive(panel.sliders, config.showSliders.GetValue());
-    setActive(panel.parity, config.showParity.GetValue());
-    setActive(panel.map, config.showMap.GetValue());
-    setActive(panel.position, config.showPosition.GetValue());
+    Entry entries[] = {
+        {panel.pass, config.showPass.GetValue()},
+        {panel.tech, config.showTech.GetValue()},
+        {panel.ss, config.showSs.GetValue()},
+        {panel.bl, config.showBl.GetValue()},
+        {panel.crouch, config.showCrouch.GetValue()},
+        {panel.ebpm, config.showEbpm.GetValue()},
+        {panel.nps, config.showNps.GetValue()},
+        {panel.njs, config.showNjs.GetValue()},
+        {panel.chains, config.showChains.GetValue()},
+        {panel.sliders, config.showSliders.GetValue()},
+        {panel.parity, config.showParity.GetValue()},
+        {panel.map, config.showMap.GetValue()},
+    };
+
+    HMUI::CurvedTextMeshPro* visible[sizeof(entries) / sizeof(entries[0])];
+    int count = 0;
+    for (auto const& entry : entries) {
+        bool show = entry.show && Alive(entry.text);
+        if (Alive(entry.text)) entry.text->get_gameObject()->SetActive(show);
+        if (show) visible[count++] = entry.text;
+    }
+
+    bool showDebug = config.showPosition.GetValue() && Alive(panel.position);
+    if (Alive(panel.position)) panel.position->get_gameObject()->SetActive(showDebug);
+
+    int rows = (count + 1) / 2;
+
+    // Height of the visible block: subtitle, the row grid, and optionally the
+    // debug readout. The block is then centred on the pose so shrinking the
+    // panel does not make it drift away from where the player put it.
+    float rowsSpan = rows > 0 ? (rows - 1) * kRowPitch + kCellHeight : 0.0f;
+    float contentHeight = kTopPadding + kSubtitleHeight + kSectionGap + rowsSpan + kBottomPadding;
+    if (showDebug) contentHeight += kSectionGap + kDebugHeight;
+
+    float bgTop = kPanelCenterY + contentHeight / 2.0f;
+    float bgBottom = kPanelCenterY - contentHeight / 2.0f;
+
+    float subtitleY = bgTop - kTopPadding - kSubtitleHeight / 2.0f;
+    float firstRowY = bgTop - kTopPadding - kSubtitleHeight - kSectionGap - kCellHeight / 2.0f;
+    float debugY = bgBottom + kBottomPadding + kDebugHeight / 2.0f;
+
+    if (Alive(panel.background)) {
+        panel.background->set_sizeDelta({kPanelWidth, contentHeight});
+        panel.background->set_anchoredPosition({0.0f, kPanelCenterY});
+    }
+
+    if (Alive(panel.subtitle)) {
+        if (auto rect = panel.subtitle->get_rectTransform().ptr()) rect->set_anchoredPosition({0.0f, subtitleY});
+    }
+
+    for (int i = 0; i < count; ++i) {
+        int row = i / 2;
+        bool paired = count - row * 2 >= 2;
+        float x = paired ? (i % 2 == 0 ? -kColumnX : kColumnX) : 0.0f;
+        float y = firstRowY - row * kRowPitch;
+        if (auto rect = visible[i]->get_rectTransform().ptr()) rect->set_anchoredPosition({x, y});
+    }
+
+    if (showDebug && Alive(panel.position)) {
+        if (auto rect = panel.position->get_rectTransform().ptr()) rect->set_anchoredPosition({0.0f, debugY});
+    }
+
+    float pillY = bgBottom - kPillGap;
+    if (Alive(panel.pill)) {
+        auto rect = reinterpret_cast<UnityEngine::RectTransform*>(panel.pill->get_transform().ptr());
+        if (Alive(rect)) rect->set_anchoredPosition({0.0f, pillY});
+    }
+    if (Alive(panel.screen->handle)) {
+        panel.screen->handle->get_transform()->set_localPosition({0.0f, pillY, 0.0f});
+    }
 }
 
 void UpdateVisibility() {
@@ -577,8 +671,6 @@ void ResetCells() {
 }
 
 void RenderLoading() {
-    SetText(panel.title, "BEATMAP SCANNER");
-    SetColor(panel.title, Cyan);
     SetText(panel.subtitle,
             fmt::format("{}  /  {}  /  loading...", currentCharacteristic, PrettyDifficulty(currentDifficulty)));
     SetColor(panel.subtitle, Yellow);
@@ -614,16 +706,16 @@ void Render(ScanResult const& result) {
     SetColor(panel.ebpm, White);
 
     SetText(panel.nps, fmt::format("NPS  {}", FloatText(result.nps)));
-    SetColor(panel.nps, White);
+    SetColor(panel.nps, NpsColor(result.nps));
 
     SetText(panel.njs, fmt::format("NJS  {}", OneDecimalText(result.njs)));
-    SetColor(panel.njs, White);
+    SetColor(panel.njs, NjsColor(result.njs));
 
     SetText(panel.chains, fmt::format("Chains  {}", IntText(result.chains)));
-    SetColor(panel.chains, White);
+    SetColor(panel.chains, CountColor(result.chains));
 
     SetText(panel.sliders, fmt::format("Sliders  {}", IntText(result.sliders)));
-    SetColor(panel.sliders, White);
+    SetColor(panel.sliders, CountColor(result.sliders));
 
     SetText(panel.parity, fmt::format("Parity  {}", IntText(result.parityErrors)));
     if (result.parityErrors) {
@@ -657,7 +749,7 @@ void ShowLoading(std::string const& characteristic, std::string const& difficult
     if (!detailActive) return;
     if (!EnsurePanel()) return;
 
-    ApplyCellVisibility();
+    LayoutCells();
     RenderLoading();
     UpdateVisibility();
 }
@@ -669,7 +761,7 @@ void ApplyResult(ScanResult const& result) {
     if (!detailActive) return;
     if (!EnsurePanel()) return;
 
-    ApplyCellVisibility();
+    LayoutCells();
 
     active = true;
     Render(result);
@@ -679,7 +771,7 @@ void ApplyResult(ScanResult const& result) {
 
 void ApplySettings() {
     if (!Alive(panel.screen)) return;
-    ApplyCellVisibility();
+    LayoutCells();
     ApplyMoveState();
     UpdateVisibility();
 }
@@ -695,7 +787,7 @@ void ShowIfHasData() {
     if (!EnsurePanel()) return;
 
     active = true;
-    ApplyCellVisibility();
+    LayoutCells();
 
     if (lastResult) {
         Render(*lastResult);
