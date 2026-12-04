@@ -10,7 +10,7 @@ namespace BeatmapScanner::UI {
 // arrive while it is hidden are cached and rendered when it comes back.
 void SetLevelDetailActive(bool value);
 
-void ShowLoading(std::string const& characteristic, std::string const& difficultyName);
+void ShowLoading();
 void ApplyResult(ScanResult const& result);
 void ApplySettings();
 void Hide();

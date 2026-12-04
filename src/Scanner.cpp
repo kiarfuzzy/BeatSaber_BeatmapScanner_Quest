@@ -302,7 +302,7 @@ void Scanner::Request(std::string const& levelId,
 
     uint64_t generation = ++currentGeneration;
 
-    UI::ShowLoading(characteristic, difficultyName);
+    UI::ShowLoading();
 
     // Debounce: while the player scrolls the song list, selections change much
     // faster than a scan can finish, so only the selection that survives the

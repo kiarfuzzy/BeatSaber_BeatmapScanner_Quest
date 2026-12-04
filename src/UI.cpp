@@ -37,7 +37,6 @@ constexpr auto Logger = Paper::ConstLoggerContext("BeatmapScanner");
 struct Panel {
     BSML::FloatingScreen* screen = nullptr;
     UnityEngine::RectTransform* background = nullptr;
-    HMUI::CurvedTextMeshPro* subtitle = nullptr;
     HMUI::CurvedTextMeshPro* pass = nullptr;
     HMUI::CurvedTextMeshPro* tech = nullptr;
     HMUI::CurvedTextMeshPro* crouch = nullptr;
@@ -59,8 +58,6 @@ bool active = false;
 bool loading = false;
 bool detailActive = false;
 std::optional<ScanResult> lastResult;
-std::string currentCharacteristic = "Standard";
-std::string currentDifficulty = "ExpertPlus";
 
 // Unity objects can be destroyed while the C++ pointer stays non-null (the
 // managed wrapper survives scene changes). Always check the native side before
@@ -90,7 +87,6 @@ constexpr float kCellHeight = 4.2f;
 constexpr float kColumnX = 9.5f;
 constexpr float kRowPitch = 4.8f;
 constexpr float kTopPadding = 2.0f;
-constexpr float kSubtitleHeight = 2.6f;
 constexpr float kSectionGap = 1.6f;
 constexpr float kDebugHeight = 2.2f;
 constexpr float kBottomPadding = 2.0f;
@@ -99,14 +95,7 @@ constexpr float kPillGap = 2.0f;
 constexpr UnityEngine::Color White{1.0f, 1.0f, 1.0f, 1.0f};
 constexpr UnityEngine::Color Grey{0.72f, 0.74f, 0.78f, 1.0f};
 constexpr UnityEngine::Color Yellow{1.0f, 0.82f, 0.24f, 1.0f};
-constexpr UnityEngine::Color Green{0.36f, 0.93f, 0.52f, 1.0f};
 constexpr UnityEngine::Color Magenta{1.0f, 0.35f, 0.85f, 1.0f};
-constexpr UnityEngine::Color Cyan{0.32f, 0.86f, 0.96f, 1.0f};
-
-std::string PrettyDifficulty(std::string const& difficulty) {
-    if (difficulty == "ExpertPlus") return "Expert+";
-    return difficulty;
-}
 
 // Map schemas are shown as their full version (e.g. V3.3.0) so an older
 // revision of the same major format is visible at a glance.
@@ -209,7 +198,9 @@ HMUI::CurvedTextMeshPro* MakeText(UnityEngine::Transform* parent,
                                   TMPro::FontStyles style = TMPro::FontStyles::Normal) {
     auto text = BSML::Lite::CreateText(parent, "", style, fontSize, {x, y}, {width, height});
     ApplyGameFont(text);
-    text->set_alignment(TMPro::TextAlignmentOptions::Center);
+    // Left-align so a value changing width never shifts the label; the columns
+    // then keep a fixed left edge while scanning through songs.
+    text->set_alignment(TMPro::TextAlignmentOptions::Left);
     text->set_color(White);
     return text;
 }
@@ -264,16 +255,30 @@ std::string OneDecimalText(std::optional<float> value) {
 UnityEngine::Color PassColor(std::optional<float> value) {
     if (!value) return Grey;
     if (*value < 6.0f) return White;
-    if (*value < 9.0f) return Yellow;
-    if (*value < 12.0f) return Green;
+    if (*value <= 9.0f) return Yellow;
     return Magenta;
 }
 
 UnityEngine::Color TechColor(std::optional<float> value) {
     if (!value) return Grey;
     if (*value < 5.0f) return White;
-    if (*value < 7.0f) return Yellow;
-    if (*value < 9.0f) return Green;
+    if (*value <= 8.0f) return Yellow;
+    return Magenta;
+}
+
+// SS and BL stars share the same scale; exactly 8.0 counts as magenta.
+UnityEngine::Color StarColor(std::optional<float> value) {
+    if (!value || !std::isfinite(*value)) return Grey;
+    if (*value < 5.0f) return White;
+    if (*value < 8.0f) return Yellow;
+    return Magenta;
+}
+
+// Parity errors are benign up to 9; 10 or more is worth flagging.
+UnityEngine::Color ParityColor(std::optional<int> value) {
+    if (!value || *value < 0) return Grey;
+    if (*value == 0) return White;
+    if (*value < 10) return Yellow;
     return Magenta;
 }
 
@@ -427,7 +432,6 @@ void ClampPanelDistance() {
 }
 
 void ApplyFontToAll() {
-    ApplyGameFont(panel.subtitle);
     ApplyGameFont(panel.pass);
     ApplyGameFont(panel.tech);
     ApplyGameFont(panel.crouch);
@@ -444,7 +448,7 @@ void ApplyFontToAll() {
 }
 
 bool PanelAlive() {
-    return Alive(panel.screen) && Alive(panel.subtitle) && Alive(panel.pass) &&
+    return Alive(panel.screen) && Alive(panel.pass) &&
            Alive(panel.tech) && Alive(panel.crouch) && Alive(panel.bl) && Alive(panel.ss) && Alive(panel.ebpm) &&
            Alive(panel.nps) && Alive(panel.njs) && Alive(panel.chains) && Alive(panel.sliders) && Alive(panel.parity) &&
            Alive(panel.map) && Alive(panel.position);
@@ -505,10 +509,6 @@ void CreatePanel() {
 
     auto transform = panel.screen->get_transform();
 
-    panel.subtitle = MakeText(transform, 0.0f, kPanelCenterY, 36.0f,
-                              kSubtitleHeight, 2.9f);
-    SetColor(panel.subtitle, Grey);
-
     panel.pass = MakeText(transform, -9.5f, 10.8f, 18.0f, 4.2f, 4.0f);
     panel.tech = MakeText(transform, 9.5f, 10.8f, 18.0f, 4.2f, 4.0f);
 
@@ -529,6 +529,7 @@ void CreatePanel() {
     SetColor(panel.map, Grey);
 
     panel.position = MakeText(transform, 0.0f, -17.3f, 38.0f, 2.2f, 1.9f);
+    panel.position->set_alignment(TMPro::TextAlignmentOptions::Center);
     SetColor(panel.position, Grey);
 
     ResetCells();
@@ -589,18 +590,17 @@ void LayoutCells() {
 
     int rows = (count + 1) / 2;
 
-    // Height of the visible block: subtitle, the row grid, and optionally the
-    // debug readout. The block is then centred on the pose so shrinking the
-    // panel does not make it drift away from where the player put it.
+    // Height of the visible block: the row grid plus the optional debug readout.
+    // The block is centred on the pose so shrinking the panel does not make it
+    // drift away from where the player put it.
     float rowsSpan = rows > 0 ? (rows - 1) * kRowPitch + kCellHeight : 0.0f;
-    float contentHeight = kTopPadding + kSubtitleHeight + kSectionGap + rowsSpan + kBottomPadding;
+    float contentHeight = kTopPadding + rowsSpan + kBottomPadding;
     if (showDebug) contentHeight += kSectionGap + kDebugHeight;
 
     float bgTop = kPanelCenterY + contentHeight / 2.0f;
     float bgBottom = kPanelCenterY - contentHeight / 2.0f;
 
-    float subtitleY = bgTop - kTopPadding - kSubtitleHeight / 2.0f;
-    float firstRowY = bgTop - kTopPadding - kSubtitleHeight - kSectionGap - kCellHeight / 2.0f;
+    float firstRowY = bgTop - kTopPadding - kCellHeight / 2.0f;
     float debugY = bgBottom + kBottomPadding + kDebugHeight / 2.0f;
 
     if (Alive(panel.background)) {
@@ -608,14 +608,9 @@ void LayoutCells() {
         panel.background->set_anchoredPosition({0.0f, kPanelCenterY});
     }
 
-    if (Alive(panel.subtitle)) {
-        if (auto rect = panel.subtitle->get_rectTransform().ptr()) rect->set_anchoredPosition({0.0f, subtitleY});
-    }
-
     for (int i = 0; i < count; ++i) {
         int row = i / 2;
-        bool paired = count - row * 2 >= 2;
-        float x = paired ? (i % 2 == 0 ? -kColumnX : kColumnX) : 0.0f;
+        float x = (i % 2 == 0) ? -kColumnX : kColumnX;
         float y = firstRowY - row * kRowPitch;
         if (auto rect = visible[i]->get_rectTransform().ptr()) rect->set_anchoredPosition({x, y});
     }
@@ -671,17 +666,10 @@ void ResetCells() {
 }
 
 void RenderLoading() {
-    SetText(panel.subtitle,
-            fmt::format("{}  /  {}  /  loading...", currentCharacteristic, PrettyDifficulty(currentDifficulty)));
-    SetColor(panel.subtitle, Yellow);
     ResetCells();
 }
 
 void Render(ScanResult const& result) {
-    SetText(panel.subtitle,
-            fmt::format("{}  /  {}", currentCharacteristic, PrettyDifficulty(currentDifficulty)));
-    SetColor(panel.subtitle, (!result.remoteOk && !result.localOk) ? Grey : White);
-
     SetText(panel.pass, fmt::format("Pass  {}", FloatText(result.passRating)));
     SetColor(panel.pass, PassColor(result.passRating));
 
@@ -691,16 +679,16 @@ void Render(ScanResult const& result) {
     SetText(panel.crouch, fmt::format("Crouch  {}", IntText(result.crouchWalls)));
     if (result.crouchWalls) {
         int crouch = *result.crouchWalls;
-        SetColor(panel.crouch, crouch <= 0 ? Green : (crouch < 10 ? Yellow : Magenta));
+        SetColor(panel.crouch, crouch <= 0 ? White : (crouch < 10 ? Yellow : Magenta));
     } else {
         SetColor(panel.crouch, Grey);
     }
 
     SetText(panel.bl, fmt::format("BL  {}", StarText(result.blStars)));
-    SetColor(panel.bl, result.blStars ? Cyan : Grey);
+    SetColor(panel.bl, StarColor(result.blStars));
 
     SetText(panel.ss, fmt::format("SS  {}", StarText(result.ssStars)));
-    SetColor(panel.ss, result.ssStars ? Yellow : Grey);
+    SetColor(panel.ss, StarColor(result.ssStars));
 
     SetText(panel.ebpm, fmt::format("EBPM  {}", FloatText(result.ebpm)));
     SetColor(panel.ebpm, White);
@@ -718,11 +706,7 @@ void Render(ScanResult const& result) {
     SetColor(panel.sliders, CountColor(result.sliders));
 
     SetText(panel.parity, fmt::format("Parity  {}", IntText(result.parityErrors)));
-    if (result.parityErrors) {
-        SetColor(panel.parity, *result.parityErrors == 0 ? Green : (*result.parityErrors <= 5 ? White : Yellow));
-    } else {
-        SetColor(panel.parity, Grey);
-    }
+    SetColor(panel.parity, ParityColor(result.parityErrors));
 
     SetText(panel.map, MapVersionText(result.mapVersion));
     SetColor(panel.map, MapVersionColor(result.mapVersion));
@@ -735,10 +719,7 @@ void SetLevelDetailActive(bool value) {
     UpdateVisibility();
 }
 
-void ShowLoading(std::string const& characteristic, std::string const& difficultyName) {
-    currentCharacteristic = characteristic;
-    currentDifficulty = difficultyName;
-
+void ShowLoading() {
     lastResult.reset();
     loading = true;
     active = true;

@@ -26,10 +26,13 @@ Stars are rendered with a real `★` suffix (e.g. `BL  6.52★`). The panel uses
 game's `Teko-Medium SDF` font, the same one BeatLeader uses for stars. Values that are
 unavailable show `--`.
 
-Crouch walls are coloured green at 0, yellow from 1 to 9 and magenta from 10 up.
-NPS is white below 6, yellow from 6 to 8 and magenta above 8. NJS is white below
-18, yellow from 18 to 21 and magenta above 21. Chains and sliders are white below
-50, yellow from 50 to 99 and magenta from 100 up.
+Pass is white below 6, yellow from 6 to 9 and magenta above 9. Tech is white below
+5, yellow from 5 to 8 and magenta above 8. Stars (SS and BL) are white below 5,
+yellow from 5 up to 8, and magenta from 8 up. Crouch walls and parity errors are
+white at 0, yellow from 1 to 9 and magenta from 10 up. NPS is white below 6,
+yellow from 6 to 8 and magenta above 8. NJS is white below 18, yellow from 18 to
+21 and magenta above 21. Chains and sliders are white below 50, yellow from 50 to
+99 and magenta from 100 up.
 
 ### Sliders
 
@@ -95,7 +98,8 @@ happens when a font and a material from different asset sets are mixed.
   Reset panel position**.
 - Every field can be toggled independently in the same settings menu. Disabled
   fields are removed from the grid and the remaining rows close the gap, so the
-  panel stays compact instead of leaving blank slots.
+  panel stays compact instead of leaving blank slots. Rows are left-aligned so a
+  value changing width does not make the layout jump between songs.
 
 ## Notes / limitations
 
