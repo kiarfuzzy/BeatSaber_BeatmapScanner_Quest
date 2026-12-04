@@ -21,10 +21,15 @@
 #include "UnityEngine/Resources.hpp"
 #include "UnityEngine/Shader.hpp"
 #include "UnityEngine/Sprite.hpp"
+#include "UnityEngine/SpriteMeshType.hpp"
+#include "UnityEngine/Texture2D.hpp"
+#include "UnityEngine/TextureFormat.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/Vector3.hpp"
+#include "UnityEngine/UI/Image.hpp"
 #include "UnityEngine/UI/RectMask2D.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <fmt/format.h>
 #include <optional>
@@ -65,6 +70,51 @@ std::optional<ScanResult> lastResult;
 // garbled or empty text.
 bool Alive(UnityEngine::Object* object) {
     return object != nullptr && UnityEngine::Object::IsNativeObjectAlive(object);
+}
+
+// The floating screen background is the game's RoundRect10 sprite. At the
+// panel's scale those 10px corners read as very round, which fights the
+// left-aligned rows. Rebuild the sprite with the same 9-slice geometry but a
+// quarter of the corner radius, so the panel keeps soft corners that no longer
+// look like a capsule. The border is read from the live sprite instead of being
+// hard-coded, so this keeps working if BSML changes its background.
+UnityEngine::Sprite* MakeSubtleCornerSprite(UnityEngine::Sprite* original) {
+    if (!Alive(original)) return nullptr;
+
+    UnityEngine::Vector4 border = original->get_border();
+    float radius = std::max({border.x, border.y, border.z, border.w});
+    if (radius < 1.0f) return nullptr;
+
+    int r = static_cast<int>(std::lround(radius));
+    int size = r * 2 + 2;
+
+    auto texture = UnityEngine::Texture2D::New_ctor(size, size, UnityEngine::TextureFormat::RGBA32, false);
+    if (!Alive(texture)) return nullptr;
+
+    // White rounded rectangle with a one-pixel antialiased edge. The image
+    // colour tints it, so only the alpha channel matters.
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            float px = static_cast<float>(x) + 0.5f;
+            float py = static_cast<float>(y) + 0.5f;
+            float cx = std::clamp(px, static_cast<float>(r), static_cast<float>(size - r));
+            float cy = std::clamp(py, static_cast<float>(r), static_cast<float>(size - r));
+            float dx = px - cx;
+            float dy = py - cy;
+            float distance = std::sqrt(dx * dx + dy * dy);
+            float alpha = std::clamp(static_cast<float>(r) + 0.5f - distance, 0.0f, 1.0f);
+            texture->SetPixel(x, y, {1.0f, 1.0f, 1.0f, alpha});
+        }
+    }
+    texture->Apply(false, false);
+
+    // Same pixel radius as the source, but four times the pixels-per-unit, so
+    // the sliced corners end up a quarter of their original on-screen size.
+    auto created = UnityEngine::Sprite::Create(
+        texture, {0.0f, 0.0f, static_cast<float>(size), static_cast<float>(size)}, {0.5f, 0.5f},
+        original->get_pixelsPerUnit() * 4.0f, 0, UnityEngine::SpriteMeshType::FullRect,
+        {static_cast<float>(r), static_cast<float>(r), static_cast<float>(r), static_cast<float>(r)}, false);
+    return created.ptr();
 }
 
 void ClearPanelPointers() {
@@ -483,6 +533,20 @@ void CreatePanel() {
             auto color = background->get_color();
             color.a = 0.5f;
             background->set_color(color);
+
+            // Swap the very round 9-slice corners for a quarter-radius version.
+            auto source = background->get_sprite().ptr();
+            auto originalType = background->get_type();
+            if (auto subtle = MakeSubtleCornerSprite(source)) {
+                background->set_sprite(subtle);
+                background->set_type(UnityEngine::UI::Image::Type::Sliced);
+                auto border = source->get_border();
+                Logger.info("Panel bg: sprite='{}' type={} border=({},{},{},{}) ppu={} -> radius {}px ppu={}",
+                            static_cast<std::string>(source->get_name()), static_cast<int>(originalType), border.x,
+                            border.y, border.z, border.w, source->get_pixelsPerUnit(),
+                            static_cast<int>(std::lround(std::max({border.x, border.y, border.z, border.w}))),
+                            source->get_pixelsPerUnit() * 4.0f);
+            }
         }
 
         if (auto backgroundRect = backgroundTransform->GetComponent<UnityEngine::RectTransform*>()) {
