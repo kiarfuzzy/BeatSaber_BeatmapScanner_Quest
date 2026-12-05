@@ -3,6 +3,8 @@
 Quest port of [Loloppe/BeatSaber_BeatmapScanner](https://github.com/Loloppe/BeatSaber_BeatmapScanner),
 built for Beat Saber Quest **1.40.8 (1.40.8_7379)**.
 
+![Beatmap Scanner panel in song select, showing Pass, Tech, SS, BL, Crouch, EBPM, NPS, NJS, Chains, Sliders, Parity and map version](preview.jpg)
+
 ## What it shows
 
 A floating panel in song select with:
