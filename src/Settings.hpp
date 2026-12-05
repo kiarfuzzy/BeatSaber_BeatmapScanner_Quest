@@ -16,6 +16,5 @@ DECLARE_CONFIG(ScannerConfig) {
     CONFIG_VALUE(showSliders, bool, "showSliders", true)
     CONFIG_VALUE(showParity, bool, "showParity", true)
     CONFIG_VALUE(showMap, bool, "showMap", true)
-    CONFIG_VALUE(showPosition, bool, "showPosition", true)
     CONFIG_VALUE(allowMove, bool, "allowMove", false)
 };

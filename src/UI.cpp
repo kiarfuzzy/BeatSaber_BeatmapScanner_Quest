@@ -54,7 +54,6 @@ struct Panel {
     HMUI::CurvedTextMeshPro* sliders = nullptr;
     HMUI::CurvedTextMeshPro* parity = nullptr;
     HMUI::CurvedTextMeshPro* map = nullptr;
-    HMUI::CurvedTextMeshPro* position = nullptr;
     UnityEngine::GameObject* pill = nullptr;
 };
 
@@ -137,8 +136,6 @@ constexpr float kCellHeight = 4.2f;
 constexpr float kColumnX = 9.5f;
 constexpr float kRowPitch = 4.8f;
 constexpr float kTopPadding = 2.0f;
-constexpr float kSectionGap = 1.6f;
-constexpr float kDebugHeight = 2.2f;
 constexpr float kBottomPadding = 2.0f;
 constexpr float kPillGap = 2.0f;
 
@@ -441,18 +438,6 @@ void ApplyMoveState() {
     if (Alive(panel.pill)) panel.pill->SetActive(allowMove);
 }
 
-void UpdatePositionText(UnityEngine::Vector3 position, UnityEngine::Quaternion rotation) {
-    auto euler = rotation.get_eulerAngles();
-    SetText(panel.position, fmt::format("Pos {:.2f} {:.2f} {:.2f}   Rot {:.0f} {:.0f} {:.0f}", position.x,
-                                        position.y, position.z, euler.x, euler.y, euler.z));
-}
-
-void UpdatePositionTextFromScreen() {
-    if (!Alive(panel.screen)) return;
-    auto transform = panel.screen->get_transform();
-    UpdatePositionText(transform->get_position(), transform->get_rotation());
-}
-
 // Pulls the panel back towards the player when it is released beyond the
 // default pose. The limit is relative to the default pose, so it adapts to the
 // player's height and to where the menu camera sits.
@@ -494,14 +479,13 @@ void ApplyFontToAll() {
     ApplyGameFont(panel.sliders);
     ApplyGameFont(panel.parity);
     ApplyGameFont(panel.map);
-    ApplyGameFont(panel.position);
 }
 
 bool PanelAlive() {
     return Alive(panel.screen) && Alive(panel.pass) &&
            Alive(panel.tech) && Alive(panel.crouch) && Alive(panel.bl) && Alive(panel.ss) && Alive(panel.ebpm) &&
            Alive(panel.nps) && Alive(panel.njs) && Alive(panel.chains) && Alive(panel.sliders) && Alive(panel.parity) &&
-           Alive(panel.map) && Alive(panel.position);
+           Alive(panel.map);
 }
 
 void CreatePanel() {
@@ -564,11 +548,9 @@ void CreatePanel() {
     SetupHandlePill(panel.screen);
     ApplyMoveState();
 
-    // Keep the debug readout in sync with the handle so the player can report
-    // the pose they like, and stop the panel being parked out of arm's reach.
+    // Stop the panel being parked out of arm's reach.
     panel.screen->HandleReleased += [](BSML::FloatingScreen*, BSML::FloatingScreenHandleEventArgs const&) {
         ClampPanelDistance();
-        UpdatePositionTextFromScreen();
     };
 
     auto transform = panel.screen->get_transform();
@@ -592,12 +574,7 @@ void CreatePanel() {
     panel.map = MakeText(transform, 9.5f, -13.2f, 18.0f, 4.2f, 3.4f);
     SetColor(panel.map, Grey);
 
-    panel.position = MakeText(transform, 0.0f, -17.3f, 38.0f, 2.2f, 1.9f);
-    panel.position->set_alignment(TMPro::TextAlignmentOptions::Center);
-    SetColor(panel.position, Grey);
-
     ResetCells();
-    UpdatePositionTextFromScreen();
     LayoutCells();
 }
 
@@ -649,23 +626,17 @@ void LayoutCells() {
         if (show) visible[count++] = entry.text;
     }
 
-    bool showDebug = config.showPosition.GetValue() && Alive(panel.position);
-    if (Alive(panel.position)) panel.position->get_gameObject()->SetActive(showDebug);
-
     int rows = (count + 1) / 2;
 
-    // Height of the visible block: the row grid plus the optional debug readout.
-    // The block is centred on the pose so shrinking the panel does not make it
-    // drift away from where the player put it.
+    // Height of the visible block. The block is centred on the pose so shrinking
+    // the panel does not make it drift away from where the player put it.
     float rowsSpan = rows > 0 ? (rows - 1) * kRowPitch + kCellHeight : 0.0f;
     float contentHeight = kTopPadding + rowsSpan + kBottomPadding;
-    if (showDebug) contentHeight += kSectionGap + kDebugHeight;
 
     float bgTop = kPanelCenterY + contentHeight / 2.0f;
     float bgBottom = kPanelCenterY - contentHeight / 2.0f;
 
     float firstRowY = bgTop - kTopPadding - kCellHeight / 2.0f;
-    float debugY = bgBottom + kBottomPadding + kDebugHeight / 2.0f;
 
     if (Alive(panel.background)) {
         panel.background->set_sizeDelta({kPanelWidth, contentHeight});
@@ -677,10 +648,6 @@ void LayoutCells() {
         float x = (i % 2 == 0) ? -kColumnX : kColumnX;
         float y = firstRowY - row * kRowPitch;
         if (auto rect = visible[i]->get_rectTransform().ptr()) rect->set_anchoredPosition({x, y});
-    }
-
-    if (showDebug && Alive(panel.position)) {
-        if (auto rect = panel.position->get_rectTransform().ptr()) rect->set_anchoredPosition({0.0f, debugY});
     }
 
     float pillY = bgBottom - kPillGap;
@@ -850,8 +817,6 @@ void ResetPosition() {
     transform->set_position(DefaultPosition);
     transform->set_rotation(UnityEngine::Quaternion::Euler(DefaultEuler.x, DefaultEuler.y, DefaultEuler.z));
     transform->set_localScale({kPanelScale, kPanelScale, kPanelScale});
-
-    UpdatePositionTextFromScreen();
 }
 
 }  // namespace BeatmapScanner::UI

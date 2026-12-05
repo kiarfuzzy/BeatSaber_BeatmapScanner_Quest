@@ -70,9 +70,6 @@ falls back to a local port of the BeatLeader analyzer's `ParityPredictor`:
 The map file is authoritative for sliders; BeatSaver is authoritative for parity errors
 when it has the map, and BeatLeader is used for pass/tech/stars/EBPM/NPS/NJS/chains.
 
-A temporary `Pos … Rot …` row shows the panel's world pose so it can be reported and
-made the default. Turn it off with **Show panel position (debug)**.
-
 The floating panel is recreated after a scene change and re-applies the game font each
 time it is shown. The font is always paired with the font asset's own material, so the
 glyphs are sampled from the same atlas TMP rebuilds; this avoids the scrambled text that
@@ -123,3 +120,9 @@ powershell -File .\buildQMOD.ps1 BeatmapScanner
 ```
 
 Output: `BeatmapScanner.qmod`.
+
+## License
+
+MIT. This port keeps the license and copyright notice of the original
+[BeatSaber_BeatmapScanner](https://github.com/Loloppe/BeatSaber_BeatmapScanner);
+see `LICENSE.txt`.
