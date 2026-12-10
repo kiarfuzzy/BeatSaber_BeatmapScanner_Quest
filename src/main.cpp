@@ -82,6 +82,8 @@ static void SettingsActivated(HMUI::ViewController* self, bool firstActivation, 
     AddToggle(parent, "Show slider count", &config.showSliders);
     AddToggle(parent, "Show parity errors", &config.showParity);
     AddToggle(parent, "Show map version", &config.showMap);
+    AddToggle(parent, "Show BeatSaver rating", &config.showRating);
+    AddToggle(parent, "Show linearity", &config.showLinear);
     AddToggle(parent, "Enable panel move", &config.allowMove);
 
     BSML::Lite::CreateUIButton(parent, "Reset panel position", []() {

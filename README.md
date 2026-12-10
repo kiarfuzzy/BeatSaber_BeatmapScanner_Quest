@@ -23,6 +23,8 @@ A floating panel in song select with:
 | Sliders | Detected locally (groups of swept notes) |
 | Parity errors | BeatSaver `paritySummary.errors` (KivalEvan MapCheck); local parity predictor as fallback |
 | Map version | Full version (e.g. `V3.3.0`), from the difficulty file (BeatLeader as fallback); V2 white, V3 yellow, V4 magenta |
+| BeatSaver rating | BeatSaver `/maps/hash/{hash}` → `stats.score`, shown as a percentage |
+| Linearity | BeatLeader → `linearPercentage`, shown as `Linear` (0–1) |
 
 Stars are rendered with a real `★` suffix (e.g. `BL  6.52★`). The panel uses the
 game's `Teko-Medium SDF` font, the same one BeatLeader uses for stars. Values that are
@@ -34,7 +36,8 @@ yellow from 5 up to 8, and magenta from 8 up. Crouch walls and parity errors are
 white at 0, yellow from 1 to 9 and magenta from 10 up. NPS is white below 6,
 yellow from 6 to 8 and magenta above 8. NJS is white below 18, yellow from 18 to
 21 and magenta above 21. Chains and sliders are white below 50, yellow from 50 to
-99 and magenta from 100 up.
+99 and magenta from 100 up. The BeatSaver rating is white below 85%, yellow from
+85% to 90% and magenta above 90%. Linearity is white for now.
 
 ### Sliders
 

@@ -127,6 +127,16 @@ void FetchBeatLeader(ScanResult& result, std::string const& characteristic, std:
         return iterator->get<std::string>();
     };
 
+    // Fractions where zero is a real value (a completely non-linear map is 0%
+    // linear), so unlike readFloat this accepts zero.
+    auto readUnit = [match](char const* key) -> std::optional<float> {
+        auto iterator = match->find(key);
+        if (iterator == match->end() || !iterator->is_number()) return std::nullopt;
+        float value = iterator->get<float>();
+        if (!std::isfinite(value) || value < 0.0f) return std::nullopt;
+        return value;
+    };
+
     result.passRating = readFloat("passRating");
     result.techRating = readFloat("techRating");
     result.ebpm = readFloat("peakSustainedEBPM");
@@ -134,6 +144,7 @@ void FetchBeatLeader(ScanResult& result, std::string const& characteristic, std:
     result.njs = readFloat("njs");
     result.notes = readInt("notes");
     result.mapVersion = readString("mapVersion");
+    result.linearity = readUnit("linearPercentage");
 
     // BeatLeader's analyzer values are authoritative when present; zero usually
     // means the difficulty was never analysed, so leave it for the local pass.
@@ -151,9 +162,10 @@ void FetchBeatLeader(ScanResult& result, std::string const& characteristic, std:
         result.mapper = mapperIterator->get<std::string>();
     }
 
-    Logger.info("BL {} {}/{} status={} stars={} notes={} njs={}", result.hash, characteristic, difficultyName,
-                diffStatus, result.blStars ? fmt::format("{:.2f}", *result.blStars) : "--",
-                result.notes.value_or(-1), result.njs.value_or(-1.0f));
+    Logger.info("BL {} {}/{} status={} stars={} notes={} njs={} linear={}", result.hash, characteristic,
+                difficultyName, diffStatus, result.blStars ? fmt::format("{:.2f}", *result.blStars) : "--",
+                result.notes.value_or(-1), result.njs.value_or(-1.0f),
+                result.linearity ? fmt::format("{:.3f}", *result.linearity) : "--");
 }
 
 // BeatSaver runs KivalEvan's MapCheck on upload and exposes a per-difficulty
@@ -172,6 +184,26 @@ void FetchBeatSaver(ScanResult& result, std::string const& characteristic, std::
 
     json document = json::parse(body, nullptr, false);
     if (document.is_discarded() || !document.is_object()) return;
+
+    // The BeatSaver rating is map-wide (a weighted upvote percentage), so read
+    // it before the per-difficulty parity lookup. Maps with no votes yet have
+    // score 0, which should show as unavailable rather than 0%.
+    auto stats = document.find("stats");
+    if (stats != document.end() && stats->is_object()) {
+        auto score = stats->find("score");
+        auto upvotes = stats->find("upvotes");
+        auto downvotes = stats->find("downvotes");
+        int votes = 0;
+        if (upvotes != stats->end() && upvotes->is_number()) votes += upvotes->get<int>();
+        if (downvotes != stats->end() && downvotes->is_number()) votes += downvotes->get<int>();
+        if (score != stats->end() && score->is_number() && votes > 0) {
+            float value = score->get<float>();
+            if (std::isfinite(value) && value > 0.0f) result.bsRating = value;
+        }
+    }
+    if (result.bsRating) {
+        Logger.info("BeatSaver rating {:.1f}%", *result.bsRating * 100.0f);
+    }
 
     auto versions = document.find("versions");
     if (versions == document.end() || !versions->is_array()) return;

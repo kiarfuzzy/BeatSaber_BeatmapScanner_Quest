@@ -54,6 +54,8 @@ struct Panel {
     HMUI::CurvedTextMeshPro* sliders = nullptr;
     HMUI::CurvedTextMeshPro* parity = nullptr;
     HMUI::CurvedTextMeshPro* map = nullptr;
+    HMUI::CurvedTextMeshPro* rating = nullptr;
+    HMUI::CurvedTextMeshPro* linear = nullptr;
     UnityEngine::GameObject* pill = nullptr;
 };
 
@@ -299,6 +301,21 @@ std::string OneDecimalText(std::optional<float> value) {
     return fmt::format("{:.1f}", *value);
 }
 
+// BeatSaver stores its rating as a 0..1 fraction.
+std::string PercentText(std::optional<float> value) {
+    if (!value || !std::isfinite(*value)) return "--";
+    return fmt::format("{:.1f}%", *value * 100.0f);
+}
+
+// Long cells ("Rating  85.1%") would otherwise run past the panel edge. TMP
+// keeps the normal size when the text fits and shrinks only as much as needed.
+void FitTextWidth(HMUI::CurvedTextMeshPro* text, float maxSize, float minSize = 2.8f) {
+    if (!Alive(text)) return;
+    text->set_fontSizeMin(minSize);
+    text->set_fontSizeMax(maxSize);
+    text->set_enableAutoSizing(true);
+}
+
 UnityEngine::Color PassColor(std::optional<float> value) {
     if (!value) return Grey;
     if (*value < 6.0f) return White;
@@ -336,6 +353,16 @@ UnityEngine::Color CountColor(std::optional<int> value) {
     if (*value < 50) return White;
     if (*value < 100) return Yellow;
     return Magenta;
+}
+
+// BeatSaver rating is a 0..1 score shown as a percentage. The colour scale is
+// deliberately different from the BeatLeader star thresholds.
+UnityEngine::Color RatingColor(std::optional<float> value) {
+    if (!value || !std::isfinite(*value)) return Grey;
+    float percent = *value * 100.0f;
+    if (percent > 90.0f) return Magenta;
+    if (percent >= 85.0f) return Yellow;
+    return White;
 }
 
 UnityEngine::Color NpsColor(std::optional<float> value) {
@@ -479,13 +506,15 @@ void ApplyFontToAll() {
     ApplyGameFont(panel.sliders);
     ApplyGameFont(panel.parity);
     ApplyGameFont(panel.map);
+    ApplyGameFont(panel.rating);
+    ApplyGameFont(panel.linear);
 }
 
 bool PanelAlive() {
     return Alive(panel.screen) && Alive(panel.pass) &&
            Alive(panel.tech) && Alive(panel.crouch) && Alive(panel.bl) && Alive(panel.ss) && Alive(panel.ebpm) &&
            Alive(panel.nps) && Alive(panel.njs) && Alive(panel.chains) && Alive(panel.sliders) && Alive(panel.parity) &&
-           Alive(panel.map);
+           Alive(panel.map) && Alive(panel.rating) && Alive(panel.linear);
 }
 
 void CreatePanel() {
@@ -574,6 +603,13 @@ void CreatePanel() {
     panel.map = MakeText(transform, 9.5f, -13.2f, 18.0f, 4.2f, 3.4f);
     SetColor(panel.map, Grey);
 
+    panel.rating = MakeText(transform, -9.5f, -18.0f, 18.0f, 4.2f, 4.0f);
+    panel.linear = MakeText(transform, 9.5f, -18.0f, 18.0f, 4.2f, 4.0f);
+    FitTextWidth(panel.rating, 4.0f);
+    FitTextWidth(panel.linear, 4.0f);
+    SetColor(panel.rating, Grey);
+    SetColor(panel.linear, Grey);
+
     ResetCells();
     LayoutCells();
 }
@@ -616,6 +652,8 @@ void LayoutCells() {
         {panel.sliders, config.showSliders.GetValue()},
         {panel.parity, config.showParity.GetValue()},
         {panel.map, config.showMap.GetValue()},
+        {panel.rating, config.showRating.GetValue()},
+        {panel.linear, config.showLinear.GetValue()},
     };
 
     HMUI::CurvedTextMeshPro* visible[sizeof(entries) / sizeof(entries[0])];
@@ -682,6 +720,8 @@ void ResetCells() {
     SetText(panel.parity, "Parity  --");
     SetText(panel.map, "");
     SetColor(panel.map, Grey);
+    SetText(panel.rating, "Rating  --");
+    SetText(panel.linear, "Linear  --");
 
     SetColor(panel.pass, Grey);
     SetColor(panel.tech, Grey);
@@ -694,6 +734,8 @@ void ResetCells() {
     SetColor(panel.chains, Grey);
     SetColor(panel.sliders, Grey);
     SetColor(panel.parity, Grey);
+    SetColor(panel.rating, Grey);
+    SetColor(panel.linear, Grey);
 }
 
 void RenderLoading() {
@@ -741,6 +783,13 @@ void Render(ScanResult const& result) {
 
     SetText(panel.map, MapVersionText(result.mapVersion));
     SetColor(panel.map, MapVersionColor(result.mapVersion));
+
+    SetText(panel.rating, fmt::format("Rating  {}", PercentText(result.bsRating)));
+    SetColor(panel.rating, RatingColor(result.bsRating));
+
+    // Linearity stays white for now; it needs a threshold pass after testing.
+    SetText(panel.linear, fmt::format("Linear  {}", FloatText(result.linearity)));
+    SetColor(panel.linear, result.linearity ? White : Grey);
 }
 
 }  // namespace

@@ -20,6 +20,8 @@ struct ScanResult {
     std::optional<float> ebpm;
     std::optional<float> nps;
     std::optional<float> njs;
+    std::optional<float> linearity;  // BeatLeader linearPercentage (0..1)
+    std::optional<float> bsRating;   // BeatSaver stats.score (0..1)
 
     std::optional<int> crouchWalls;
     std::optional<int> dodgeWalls;
