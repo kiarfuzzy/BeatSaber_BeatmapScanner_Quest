@@ -594,8 +594,10 @@ void CreatePanel() {
     panel.map = MakeText(transform, 9.5f, -13.2f, 18.0f, 4.2f, 3.4f);
     SetColor(panel.map, Grey);
 
-    panel.rating = MakeText(transform, -9.5f, -18.0f, 18.0f, 4.2f, 4.0f);
-    panel.linear = MakeText(transform, 9.5f, -18.0f, 18.0f, 4.2f, 4.0f);
+    // 3.6 rather than 4.0: "Rating  100.0%" is the widest value and sat right
+    // on the cell edge at full size, so TMP wrapped it to two lines.
+    panel.rating = MakeText(transform, -9.5f, -18.0f, 18.0f, 4.2f, 3.6f);
+    panel.linear = MakeText(transform, 9.5f, -18.0f, 18.0f, 4.2f, 3.6f);
     SetColor(panel.rating, Grey);
     SetColor(panel.linear, Grey);
 
