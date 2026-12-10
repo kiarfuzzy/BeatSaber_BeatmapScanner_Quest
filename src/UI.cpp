@@ -307,15 +307,6 @@ std::string PercentText(std::optional<float> value) {
     return fmt::format("{:.1f}%", *value * 100.0f);
 }
 
-// Long cells ("Rating  85.1%") would otherwise run past the panel edge. TMP
-// keeps the normal size when the text fits and shrinks only as much as needed.
-void FitTextWidth(HMUI::CurvedTextMeshPro* text, float maxSize, float minSize = 2.8f) {
-    if (!Alive(text)) return;
-    text->set_fontSizeMin(minSize);
-    text->set_fontSizeMax(maxSize);
-    text->set_enableAutoSizing(true);
-}
-
 UnityEngine::Color PassColor(std::optional<float> value) {
     if (!value) return Grey;
     if (*value < 6.0f) return White;
@@ -605,8 +596,6 @@ void CreatePanel() {
 
     panel.rating = MakeText(transform, -9.5f, -18.0f, 18.0f, 4.2f, 4.0f);
     panel.linear = MakeText(transform, 9.5f, -18.0f, 18.0f, 4.2f, 4.0f);
-    FitTextWidth(panel.rating, 4.0f);
-    FitTextWidth(panel.linear, 4.0f);
     SetColor(panel.rating, Grey);
     SetColor(panel.linear, Grey);
 
