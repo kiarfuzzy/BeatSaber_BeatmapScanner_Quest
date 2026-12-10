@@ -108,6 +108,13 @@ happens when a font and a material from different asset sets are mixed.
 - Crouch walls require a local custom map (path from SongCore); OST maps won't show them.
 - Local timing converts beats to seconds with the map's BPM events and Info.dat BPM.
 
+## Security
+
+All HTTPS requests verify the server certificate and hostname against the Android
+system trust store (`/apex/com.android.conscrypt/cacerts`, falling back to
+`/system/etc/security/cacerts`). The mod only reads public BeatLeader, ScoreSaber
+and BeatSaver data and sends no credentials.
+
 ## Build
 
 Fresh clone: install QPM and the Android NDK, then write the NDK path into
