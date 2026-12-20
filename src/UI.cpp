@@ -56,6 +56,8 @@ struct Panel {
     HMUI::CurvedTextMeshPro* map = nullptr;
     HMUI::CurvedTextMeshPro* rating = nullptr;
     HMUI::CurvedTextMeshPro* linear = nullptr;
+    HMUI::CurvedTextMeshPro* sps = nullptr;
+    HMUI::CurvedTextMeshPro* swings = nullptr;
     UnityEngine::GameObject* pill = nullptr;
 };
 
@@ -499,13 +501,15 @@ void ApplyFontToAll() {
     ApplyGameFont(panel.map);
     ApplyGameFont(panel.rating);
     ApplyGameFont(panel.linear);
+    ApplyGameFont(panel.sps);
+    ApplyGameFont(panel.swings);
 }
 
 bool PanelAlive() {
     return Alive(panel.screen) && Alive(panel.pass) &&
            Alive(panel.tech) && Alive(panel.crouch) && Alive(panel.bl) && Alive(panel.ss) && Alive(panel.ebpm) &&
            Alive(panel.nps) && Alive(panel.njs) && Alive(panel.chains) && Alive(panel.sliders) && Alive(panel.parity) &&
-           Alive(panel.map) && Alive(panel.rating) && Alive(panel.linear);
+           Alive(panel.map) && Alive(panel.rating) && Alive(panel.linear) && Alive(panel.sps) && Alive(panel.swings);
 }
 
 void CreatePanel() {
@@ -601,6 +605,11 @@ void CreatePanel() {
     SetColor(panel.rating, Grey);
     SetColor(panel.linear, Grey);
 
+    panel.sps = MakeText(transform, -9.5f, -22.8f, 18.0f, 4.2f, 4.0f);
+    panel.swings = MakeText(transform, 9.5f, -22.8f, 18.0f, 4.2f, 4.0f);
+    SetColor(panel.sps, Grey);
+    SetColor(panel.swings, Grey);
+
     ResetCells();
     LayoutCells();
 }
@@ -645,6 +654,8 @@ void LayoutCells() {
         {panel.map, config.showMap.GetValue()},
         {panel.rating, config.showRating.GetValue()},
         {panel.linear, config.showLinear.GetValue()},
+        {panel.sps, config.showSps.GetValue()},
+        {panel.swings, config.showSwings.GetValue()},
     };
 
     HMUI::CurvedTextMeshPro* visible[sizeof(entries) / sizeof(entries[0])];
@@ -713,6 +724,8 @@ void ResetCells() {
     SetColor(panel.map, Grey);
     SetText(panel.rating, "Rating  --");
     SetText(panel.linear, "Linear  --");
+    SetText(panel.sps, "SPS  --");
+    SetText(panel.swings, "Swings  --");
 
     SetColor(panel.pass, Grey);
     SetColor(panel.tech, Grey);
@@ -727,6 +740,8 @@ void ResetCells() {
     SetColor(panel.parity, Grey);
     SetColor(panel.rating, Grey);
     SetColor(panel.linear, Grey);
+    SetColor(panel.sps, Grey);
+    SetColor(panel.swings, Grey);
 }
 
 void RenderLoading() {
@@ -781,6 +796,12 @@ void Render(ScanResult const& result) {
     // Linearity stays white for now; it needs a threshold pass after testing.
     SetText(panel.linear, fmt::format("Linear  {}", FloatText(result.linearity)));
     SetColor(panel.linear, result.linearity ? White : Grey);
+
+    SetText(panel.sps, fmt::format("SPS  {}", FloatText(result.sps)));
+    SetColor(panel.sps, result.sps ? White : Grey);
+
+    SetText(panel.swings, fmt::format("Swings  {}", IntText(result.swings)));
+    SetColor(panel.swings, result.swings ? White : Grey);
 }
 
 }  // namespace

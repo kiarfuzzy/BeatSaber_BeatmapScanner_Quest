@@ -18,5 +18,7 @@ DECLARE_CONFIG(ScannerConfig) {
     CONFIG_VALUE(showMap, bool, "showMap", true)
     CONFIG_VALUE(showRating, bool, "showRating", true)
     CONFIG_VALUE(showLinear, bool, "showLinear", true)
+    CONFIG_VALUE(showSps, bool, "showSps", true)
+    CONFIG_VALUE(showSwings, bool, "showSwings", true)
     CONFIG_VALUE(allowMove, bool, "allowMove", false)
 };

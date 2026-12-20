@@ -22,6 +22,7 @@ struct ScanResult {
     std::optional<float> njs;
     std::optional<float> linearity;  // BeatLeader linearPercentage (0..1)
     std::optional<float> bsRating;   // BeatSaver stats.score (0..1)
+    std::optional<float> sps;        // KivalEvan MapCheck Swings per Second (calculated)
 
     std::optional<int> crouchWalls;
     std::optional<int> dodgeWalls;
@@ -30,6 +31,7 @@ struct ScanResult {
     std::optional<int> chains;
     std::optional<int> sliders;
     std::optional<int> parityErrors;
+    std::optional<int> swings;       // KivalEvan MapCheck total swings
     std::optional<int> duration;
     std::string mapVersion;
     std::string mapper;

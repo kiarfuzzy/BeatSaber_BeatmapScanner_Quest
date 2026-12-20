@@ -84,6 +84,8 @@ static void SettingsActivated(HMUI::ViewController* self, bool firstActivation, 
     AddToggle(parent, "Show map version", &config.showMap);
     AddToggle(parent, "Show BeatSaver rating", &config.showRating);
     AddToggle(parent, "Show linearity", &config.showLinear);
+    AddToggle(parent, "Show SPS", &config.showSps);
+    AddToggle(parent, "Show swing count", &config.showSwings);
     AddToggle(parent, "Enable panel move", &config.allowMove);
 
     BSML::Lite::CreateUIButton(parent, "Reset panel position", []() {

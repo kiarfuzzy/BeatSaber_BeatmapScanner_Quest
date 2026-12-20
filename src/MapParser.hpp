@@ -16,6 +16,8 @@ struct LocalMapStats {
     int chains = -1;
     int sliders = -1;
     int parityErrors = -1;
+    int swings = -1;
+    float sps = -1.0f;
 };
 
 // Reads the map folder (Info.dat + difficulty file) and classifies its walls.

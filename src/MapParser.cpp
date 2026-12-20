@@ -108,7 +108,8 @@ struct WallFile {
     std::string version;
 };
 
-BpmMap BuildBpmMap(json const& document, bool v2, double baseBpm) {
+BpmMap BuildBpmMap(json const& document, bool v2, bool v4, double baseBpm,
+                   std::vector<std::pair<double, double>> const& audioChanges) {
     BpmMap map(baseBpm);
 
     if (v2) {
@@ -119,17 +120,60 @@ BpmMap BuildBpmMap(json const& document, bool v2, double baseBpm) {
                 }
             }
         }
-    } else {
-        // v3/v4 bpm event: { "b": beat, "m": newBpm }
+    } else if (!v4) {
+        // v3 bpm event: { "b": beat, "m": newBpm }
         if (auto const* events = Array(document, "bpmEvents")) {
             for (auto const& event : *events) {
                 map.AddChange(Value<double>(event, "b", 0.0), Value<double>(event, "m", 0.0));
             }
         }
     }
+    // v4 maps carry their tempo timeline in AudioData.dat instead.
+    for (auto const& change : audioChanges) map.AddChange(change.first, change.second);
 
     map.Finalize();
     return map;
+}
+
+// Reads the v4 audio timing sidecar (AudioData.dat) into BPM events, falling
+// back to the legacy BPMInfo.dat layout. This is what MapCheck uses to convert
+// v4 beats to real seconds.
+std::vector<std::pair<double, double>> ReadAudioBpmChanges(fs::path const& folder, json const& info, bool v4Info) {
+    std::vector<std::pair<double, double>> changes;
+    std::string audioFilename = v4Info ? "AudioData.dat" : "BPMInfo.dat";
+    if (v4Info) {
+        if (auto audio = info.find("audio"); audio != info.end() && audio->is_object()) {
+            auto name = Value<std::string>(*audio, "audioDataFilename", "AudioData.dat");
+            if (!name.empty()) audioFilename = name;
+        }
+    }
+
+    auto document = ReadJson(folder / audioFilename);
+    if (!document && audioFilename != "BPMInfo.dat") document = ReadJson(folder / "BPMInfo.dat");
+    if (!document) return changes;
+
+    auto addRegions = [&changes](json const* regions, double frequency, bool legacy) {
+        if (regions == nullptr || !(frequency > 0.0)) return;
+        for (auto const& region : *regions) {
+            double startBeat = Value<double>(region, legacy ? "_startBeat" : "sb", 0.0);
+            double endBeat = Value<double>(region, legacy ? "_endBeat" : "eb", 0.0);
+            double startSample = Value<double>(region, legacy ? "_startSampleIndex" : "si", 0.0);
+            double endSample = Value<double>(region, legacy ? "_endSampleIndex" : "ei", 0.0);
+            double beatSpan = endBeat - startBeat;
+            double sampleSpan = endSample - startSample;
+            if (!(beatSpan > 0.0) || !(sampleSpan > 0.0)) continue;
+            double bpm = beatSpan / (sampleSpan / frequency) * 60.0;
+            if (std::isfinite(bpm) && bpm > 1.0) changes.emplace_back(startBeat, bpm);
+        }
+    };
+
+    if (auto const* regions = Array(*document, "bpmData")) {
+        addRegions(regions, Value<double>(*document, "songFrequency", 0.0), false);
+    }
+    if (auto const* regions = Array(*document, "_regions")) {
+        addRegions(regions, Value<double>(*document, "_songFrequency", 0.0), true);
+    }
+    return changes;
 }
 
 struct NoteInfo {
@@ -534,6 +578,84 @@ PatternStats DetectPatterns(std::vector<NoteInfo> const& notes,
     return stats;
 }
 
+// KivalEvan MapCheck's SPS (ported from bsmap's swing extension):
+// - a swing is the first note of a colour, or any same-colour note more than
+//   70 ms after the previous one; multi-note sliders / doubles within that
+//   window are a single swing,
+// - the rate divides the total swing count by the elapsed real time between
+//   the first and last interactive object (notes, bombs, chains, centre walls).
+constexpr double kSwingGapSeconds = 0.07;
+
+bool IsInteractiveObstacle(Wall const& wall) {
+    return (wall.x < 0 && wall.width > 1 - wall.x) || (wall.x == 0 && wall.width > 1) ||
+           wall.x == 1 || wall.x == 2;
+}
+
+struct SwingSummary {
+    int swings = 0;
+    std::optional<double> sps;
+};
+
+SwingSummary ComputeSwings(std::vector<NoteInfo> const& notes,
+                           std::vector<BombInfo> const& bombs,
+                           std::vector<double> const& chainBeats,
+                           std::vector<Wall> const& walls,
+                           BpmMap const& bpm) {
+    std::vector<NoteInfo const*> ordered;
+    ordered.reserve(notes.size());
+    for (auto const& note : notes) {
+        if (note.color == 0 || note.color == 1) ordered.push_back(&note);
+    }
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](NoteInfo const* a, NoteInfo const* b) { return a->beat < b->beat; });
+
+    SwingSummary summary;
+    std::optional<double> previousTime[2];
+    for (auto const* note : ordered) {
+        double time = bpm.ToSeconds(note->beat);
+        int color = note->color;
+        bool newSwing = !previousTime[color] || time - *previousTime[color] > kSwingGapSeconds;
+        previousTime[color] = time;
+        // MapCheck drops notes before 0 s (e.g. negative beats) from the count.
+        if (newSwing && time >= 0.0) ++summary.swings;
+    }
+
+    double first = std::numeric_limits<double>::infinity();
+    double last = -std::numeric_limits<double>::infinity();
+    if (!ordered.empty()) {
+        first = std::min(first, bpm.ToSeconds(ordered.front()->beat));
+        last = std::max(last, bpm.ToSeconds(ordered.back()->beat));
+    }
+    if (!bombs.empty()) {
+        double minBeat = bombs.front().beat;
+        double maxBeat = bombs.front().beat;
+        for (auto const& bomb : bombs) {
+            minBeat = std::min(minBeat, bomb.beat);
+            maxBeat = std::max(maxBeat, bomb.beat);
+        }
+        first = std::min(first, bpm.ToSeconds(minBeat));
+        last = std::max(last, bpm.ToSeconds(maxBeat));
+    }
+    if (!chainBeats.empty()) {
+        auto bounds = std::minmax_element(chainBeats.begin(), chainBeats.end());
+        first = std::min(first, bpm.ToSeconds(*bounds.first));
+        last = std::max(last, bpm.ToSeconds(*bounds.second));
+    }
+    for (auto const& wall : walls) {
+        if (!IsInteractiveObstacle(wall)) continue;
+        double start = wall.seconds;
+        double end = start + wall.durationSeconds;
+        first = std::min(first, start);
+        last = std::max(last, end);
+    }
+
+    double duration = last - first;
+    if (std::isfinite(first) && std::isfinite(last) && duration > 0.0) {
+        summary.sps = static_cast<double>(summary.swings) / duration;
+    }
+    return summary;
+}
+
 }  // namespace
 
 LocalMapStats ParseLocalMap(std::string const& levelFolder,
@@ -618,11 +740,14 @@ LocalMapStats ParseLocalMap(std::string const& levelFolder,
     bool v4 = !v2 && (document.contains("obstaclesData") || document.contains("colorNotesData") ||
                       (!stats.version.empty() && stats.version.front() == '4'));
 
-    BpmMap bpm = BuildBpmMap(document, v2, baseBpm);
+    auto audioBpm = v4 ? ReadAudioBpmChanges(folder, *info, v4Info)
+                       : std::vector<std::pair<double, double>>{};
+    BpmMap bpm = BuildBpmMap(document, v2, v4, baseBpm, audioBpm);
 
     std::vector<Wall> walls;
     std::vector<NoteInfo> notes;
     std::vector<BombInfo> bombs;
+    std::vector<double> chainBeats;
 
     if (v4) {
         if (auto const* obstacles = Array(document, "obstacles")) {
@@ -695,6 +820,24 @@ LocalMapStats ParseLocalMap(std::string const& levelFolder,
 
         if (auto const* chains = Array(document, "chains")) {
             stats.chains = static_cast<int>(chains->size());
+
+            // v4 chains reference their head note (color) through colorNotesData
+            // and their tail/slice data through chainsData.
+            auto const* chainData = Array(document, "chainsData");
+            auto const* noteData = Array(document, "colorNotesData");
+            for (auto const& reference : *chains) {
+                int noteIndex = Value<int>(reference, "i", -1);
+                int chainIndex = Value<int>(reference, "ci", -1);
+                if (chainData == nullptr || noteData == nullptr || noteIndex < 0 || chainIndex < 0 ||
+                    static_cast<std::size_t>(noteIndex) >= noteData->size() ||
+                    static_cast<std::size_t>(chainIndex) >= chainData->size()) {
+                    continue;
+                }
+                auto const& note = (*noteData)[static_cast<std::size_t>(noteIndex)];
+                int color = Value<int>(note, "c", 0);
+                if (color != 0 && color != 1) continue;
+                chainBeats.push_back(Value<double>(reference, "hb", 0.0));
+            }
         } else {
             stats.chains = 0;
         }
@@ -825,6 +968,11 @@ LocalMapStats ParseLocalMap(std::string const& levelFolder,
         // v3 stores chains in "burstSliders".
         if (auto const* chains = Array(document, "burstSliders")) {
             stats.chains = static_cast<int>(chains->size());
+            for (auto const& chain : *chains) {
+                int color = Value<int>(chain, "c", 0);
+                if (color != 0 && color != 1) continue;
+                chainBeats.push_back(Value<double>(chain, "b", 0.0));
+            }
         } else {
             stats.chains = 0;
         }
@@ -833,6 +981,10 @@ LocalMapStats ParseLocalMap(std::string const& levelFolder,
     auto patterns = DetectPatterns(notes, bombs);
     stats.sliders = patterns.sliders;
     stats.parityErrors = patterns.parityErrors;
+
+    auto swings = ComputeSwings(notes, bombs, chainBeats, walls, bpm);
+    stats.swings = swings.swings;
+    if (swings.sps) stats.sps = static_cast<float>(*swings.sps);
 
     auto classification = ClassifyWalls(walls);
     stats.crouchWalls = classification.crouchWalls;

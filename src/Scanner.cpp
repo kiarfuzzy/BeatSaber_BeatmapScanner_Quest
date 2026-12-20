@@ -146,11 +146,8 @@ void FetchBeatLeader(ScanResult& result, std::string const& characteristic, std:
     result.mapVersion = readString("mapVersion");
     result.linearity = readUnit("linearPercentage");
 
-    // BeatLeader's analyzer values are authoritative when present; zero usually
-    // means the difficulty was never analysed, so leave it for the local pass.
-    auto blSliders = readCount("sliders");
-    if (blSliders && *blSliders > 0) result.sliders = blSliders;
-
+    // BeatLeader's `sliders` field counts arcs, not notes swept in one swing,
+    // so Sliders is always detected from the local map file instead.
     auto blChains = readCount("chains");
     if (blChains && *blChains > 0) result.chains = blChains;
 
@@ -297,8 +294,12 @@ void RunScan(uint64_t generation, ScanResult result, std::string levelPath, std:
             // them; otherwise fall back to the local file (sliders and the
             // parity predictor only exist there).
             if (!result.chains && local.chains >= 0) result.chains = local.chains;
-            if (!result.sliders && local.sliders >= 0) result.sliders = local.sliders;
+            if (local.sliders >= 0) result.sliders = local.sliders;
             if (!result.parityErrors && local.parityErrors >= 0) result.parityErrors = local.parityErrors;
+            // BeatLeader does not expose these, so they always come from the map
+            // file using the same swing/SPS calculation as KivalEvan's MapCheck.
+            if (local.swings >= 0) result.swings = local.swings;
+            if (local.sps >= 0.0f) result.sps = local.sps;
         } else {
             Logger.info("Local map parse failed: {}", local.error);
         }
@@ -309,11 +310,13 @@ void RunScan(uint64_t generation, ScanResult result, std::string levelPath, std:
         cache[result.key] = result;
     }
 
-    Logger.info("{} | {} {} | BL:{} SS:{} | crouch:{} dodge:{} bombs:{} chains:{} sliders:{} parity:{} v{}",
+    Logger.info("{} | {} {} | BL:{} SS:{} | crouch:{} dodge:{} bombs:{} chains:{} sliders:{} parity:{} v{} sps:{} swings:{}",
                 result.hash, characteristic, difficultyName, result.remoteOk, result.ssStars.has_value(),
                 result.crouchWalls.value_or(-1), result.dodgeWalls.value_or(-1), result.bombs.value_or(-1),
                 result.chains.value_or(-1), result.sliders.value_or(-1),
-                result.parityErrors.value_or(-1), result.mapVersion);
+                result.parityErrors.value_or(-1), result.mapVersion,
+                result.sps ? fmt::format("{:.2f}", *result.sps) : "--",
+                result.swings.value_or(-1));
 
     BSML::MainThreadScheduler::Schedule([generation, result]() {
         if (generation == currentGeneration.load()) UI::ApplyResult(result);

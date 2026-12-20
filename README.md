@@ -25,6 +25,8 @@ A floating panel in song select with:
 | Map version | Full version (e.g. `V3.3.0`), from the difficulty file (BeatLeader as fallback); V2 white, V3 yellow, V4 magenta |
 | BeatSaver rating | BeatSaver `/maps/hash/{hash}` → `stats.score`, shown as a percentage |
 | Linearity | BeatLeader → `linearPercentage`, shown as `Linear` (0–1) |
+| SPS | Computed locally like KivalEvan MapCheck: total swings ÷ interactive span |
+| Swings | Computed locally like KivalEvan MapCheck: total swings across both hands |
 
 Stars are rendered with a real `★` suffix (e.g. `BL  6.52★`). The panel uses the
 game's `Teko-Medium SDF` font, the same one BeatLeader uses for stars. Values that are
@@ -37,7 +39,7 @@ white at 0, yellow from 1 to 9 and magenta from 10 up. NPS is white below 6,
 yellow from 6 to 8 and magenta above 8. NJS is white below 18, yellow from 18 to
 21 and magenta above 21. Chains and sliders are white below 50, yellow from 50 to
 99 and magenta from 100 up. The BeatSaver rating is white below 85%, yellow from
-85% to 90% and magenta above 90%. Linearity is white for now.
+85% to 90% and magenta above 90%. Linearity, SPS and swings are white for now.
 
 ### Sliders
 
@@ -52,6 +54,24 @@ through:
 - a bomb between two notes breaks the sweep.
 
 Each group counts as **one** slider (and one swing), not one per pair.
+
+BeatLeader's API also has a field called `sliders`, but it counts **arcs**, not
+note groups, so the panel ignores it and uses only the local detection above.
+
+### SPS and swings
+
+BeatLeader does not expose these values, so they are computed from the map file
+with the same rules as [KivalEvan's MapCheck](https://github.com/KivalEvan/BeatSaber-MapCheck)
+(the `bsmap` swing extension):
+
+- each hand starts a new swing on its first note and whenever the next same-colour
+  note is more than **70 ms** later, so multi-note sliders / doubles inside that
+  window count as one swing;
+- `Swings` is the total swing count across both hands;
+- `SPS` is the `Calculated` value from MapCheck: total swings divided by the
+  elapsed real time between the first and last interactive object (notes, bombs,
+  chains and centre-lane walls), using the map's BPM events or the v4 `AudioData.dat`
+  tempo timeline.
 
 ### Parity errors
 
@@ -109,7 +129,9 @@ happens when a font and a material from different asset sets are mixed.
   unranked maps will show `--` for those.
 - ScoreSaber stars are only queried for the Standard characteristic.
 - Crouch walls require a local custom map (path from SongCore); OST maps won't show them.
-- Local timing converts beats to seconds with the map's BPM events and Info.dat BPM.
+- Local timing converts beats to seconds with the map's BPM events (or the v4
+  `AudioData.dat` tempo timeline) and Info.dat BPM.
+- SPS and swings require the local map file; OST maps show `--` for them.
 
 ## Security
 
